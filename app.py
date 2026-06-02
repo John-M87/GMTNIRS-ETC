@@ -8,6 +8,8 @@ import streamlit as st
 from gollum.sonora import SonoraSpectrum
 import astropy.units as u
 
+from muler.utilities import photometry as Photometry
+
 # Page config
 st.set_page_config(page_title="Sonora Spectrum Explorer", layout="wide")
 st.title("Sonora-Bobcat Spectrum Explorer")
@@ -31,6 +33,19 @@ DATA_PATH = st.sidebar.text_input(
     help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength, flux).",
 )
 show_data = st.sidebar.checkbox("Overplot observed data", value=True)
+
+band = st.sidebar.selectbox(
+    "Band",
+    options=["J", "H", "K"],
+    help="Choose a band to set the default wavelength range. You can further customize the range with the fields below.",
+)
+
+band_mag = st.sidebar.number_input(
+    "Band magnitude",
+    value=0,
+    step=1,
+)
+show_scaled_photo = st.sidebar.checkbox("Overplot scaled photometry", value=True)
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Wavelength Range (Angstrom)")
@@ -240,6 +255,32 @@ fig.update_layout(
 
 st.plotly_chart(fig, use_container_width=True)
 
+# Photometric magnitude
+try:
+    phot = Photometry()
+    phot = phot.scale(synth_spec=spec, band=band, mag=band_mag)
+except Exception as exc:
+    st.warning(f"Could not compute photometric magnitudes: {exc}")
+
+if phot is not None and show_scaled_photo:
+    try:
+        phot_wave = phot.wavelength.value
+        phot_flux = phot.flux.value
+
+        fig.add_trace(
+            go.Scatter(
+                x=phot_wave,
+                y=phot_flux,
+                mode="markers",
+                name=f"Scaled {band}-band photometry",
+                marker=dict(color="#f94144", size=10, symbol="diamond"),
+                hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra>Photometry</extra>",
+            )
+        )
+        st.plotly_chart(fig, use_container_width=True)
+    except Exception as exc:
+        st.warning(f"Could not overplot scaled photometry: {exc}")
+
 # Parameter summary
 st.markdown("---")
 col1, col2, col3, col4, col5 = st.columns(5)
@@ -253,6 +294,12 @@ col6, col7, col8 = st.columns(3)
 col6.metric("λ min", f"{wl_lo:.1f} Å")
 col7.metric("λ max", f"{wl_hi:.1f} Å")
 col8.metric("Scalar", f"{norm_scalar:.4f}")
+
+#col9, col10, col11 = st.columns(3)
+col9, col10 = st.columns(2)
+col9.metric("Band", band)
+col10.metric("Band mag", f"{band_mag:.1f}")
+#col11.metric("Scaled Photometry", f"{phot:.4g}")
 
 # Raw data table (expandable)
 with st.expander("View spectrum data table"):
