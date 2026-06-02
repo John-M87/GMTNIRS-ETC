@@ -36,7 +36,8 @@ show_data = st.sidebar.checkbox("Overplot observed data", value=True)
 
 band = st.sidebar.selectbox(
     "Band",
-    options=["J", "H", "K"],
+    options=['U', 'B', 'V', 'R' ,'I', "J", "H", "K"],
+    value="J",
     help="Choose a band to set the default wavelength range. You can further customize the range with the fields below.",
 )
 
