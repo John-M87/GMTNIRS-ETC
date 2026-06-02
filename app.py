@@ -24,6 +24,12 @@ MODEL_PATH = st.sidebar.text_input(
     help="Absolute path to the directory containing the Sonora-Bobcat model files.",
 )
 
+DATA_PATH = st.sidebar.text_input(
+    "Data file path",
+    value="/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/2mass0559_59.dat",
+    help="Absolute path to the data file.",
+)
+
 teff = st.sidebar.slider(
     "Teff (K) - Effective Temperature",
     min_value=200,
@@ -51,6 +57,54 @@ wl_hi = st.sidebar.number_input("Max wavelength (Angstrom)", value=13017.402, mi
 
 normalize = st.sidebar.checkbox("Normalize spectrum", value=True)
 
+st.sidebar.markdown("---")
+st.sidebar.subheader("Post-Processing")
+
+vsini = st.sidebar.slider(
+    "v sin i (km/s) - Rotational Broadening",
+    min_value=0.0,
+    max_value=200.0,
+    value=0.0,
+    step=1.0,
+    help="Rotationally broaden the spectrum. Set to 0 to skip.",
+)
+
+u1 = st.sidebar.slider(
+    "Limb-darkening u₁",
+    min_value=0.0,
+    max_value=1.0,
+    value=0.0,
+    step=0.05,
+    help="Linear limb-darkening coefficient for rotational broadening kernel.",
+)
+
+u2 = st.sidebar.slider(
+    "Limb-darkening u₂",
+    min_value=0.0,
+    max_value=1.0,
+    value=0.0,
+    step=0.05,
+    help="Quadratic limb-darkening coefficient for rotational broadening kernel.",
+)
+
+rv = st.sidebar.slider(
+    "Radial Velocity (km/s)",
+    min_value=-500.0,
+    max_value=500.0,
+    value=0.0,
+    step=1.0,
+    help="Doppler-shift the spectrum by this radial velocity.",
+)
+
+norm_scalar = st.sidebar.number_input(
+    "Normalization scalar",
+    min_value=0.0,
+    value=1.0,
+    step=0.1,
+    format="%.4f",
+    help="Multiply the final flux by this scalar (e.g. to match a data spectrum's flux level).",
+)
+
 # ── Load & plot spectrum ──────────────────────────────────────────────────────
 @st.cache_resource(show_spinner="Loading Sonora spectrum…")
 def load_spectrum(teff, logg, metallicity, wl_lo, wl_hi, path):
@@ -74,22 +128,45 @@ except Exception as exc:
     st.error(f"Could not load spectrum: {exc}")
     st.stop()
 
-# Extract wavelength and flux
-wavelength = spec.wavelength.value   # µm
+# Initial extraction for empty-check
+wavelength = spec.wavelength.value
 flux = spec.flux.value
 
 if flux.size == 0:
     st.error(
         f"The model returned an empty spectrum for the selected wavelength range "
-        f"({wl_lo}–{wl_hi} µm). Try widening the range or choosing a different Teff."
+        f"({wl_lo}-{wl_hi} Å). Try widening the range or choosing a different Teff."
     )
     st.stop()
 
-# Optionally normalize
+# ── Post-processing chain (mirrors gollum show_dashboard order) ───────────────
+processed = spec
+
+# 1. Rotational broadening
+if vsini > 0.0:
+    try:
+        processed = processed.rotationally_broaden(vsini, u1=u1, u2=u2)
+    except Exception as exc:
+        st.warning(f"Rotational broadening failed: {exc}")
+
+# 2. RV shift
+if rv != 0.0:
+    try:
+        processed = processed.rv_shift(rv)
+    except Exception as exc:
+        st.warning(f"RV shift failed: {exc}")
+
+wavelength = processed.wavelength.value
+flux = processed.flux.value
+
+# 3. Normalize
 if normalize:
     peak = np.nanmax(flux)
     if peak != 0:
         flux = flux / peak
+
+# 4. Normalization scalar
+flux = flux * norm_scalar
 
 # ── Plotly figure ─────────────────────────────────────────────────────────────
 fig = go.Figure()
@@ -99,7 +176,7 @@ fig.add_trace(
         x=wavelength,
         y=flux,
         mode="lines",
-        name=f"Teff={teff} K  log g={logg}  [M/H]={metallicity}",
+        name=f"Teff={teff} K  log g={logg}  [M/H]={metallicity}  vsini={vsini:.0f}  RV={rv:+.0f} km/s",
         line=dict(color="#f77f00", width=1.5),
         hovertemplate="λ = %{x:.4f} µm<br>Flux = %{y:.4e}<extra></extra>",
     )
@@ -112,7 +189,7 @@ fig.update_layout(
         text=f"Sonora-Bobcat Model  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}",
         font=dict(size=16),
     ),
-    xaxis=dict(title="Wavelength (µm)", showgrid=True, gridcolor="#2e2e2e"),
+    xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
     yaxis=dict(title=flux_label, showgrid=True, gridcolor="#2e2e2e"),
     template="plotly_dark",
     hovermode="x unified",
@@ -128,11 +205,16 @@ col1, col2, col3, col4, col5 = st.columns(5)
 col1.metric("Teff", f"{teff} K")
 col2.metric("log g", f"{logg}")
 col3.metric("Metallicity", f"{metallicity}")
-col4.metric("λ min", f"{wl_lo:.2f} µm")
-col5.metric("λ max", f"{wl_hi:.2f} µm")
+col4.metric("v sin i", f"{vsini:.0f} km/s")
+col5.metric("RV", f"{rv:+.0f} km/s")
+
+col6, col7, col8 = st.columns(3)
+col6.metric("λ min", f"{wl_lo:.1f} Å")
+col7.metric("λ max", f"{wl_hi:.1f} Å")
+col8.metric("Scalar", f"{norm_scalar:.4f}")
 
 # ── Raw data table (expandable) ───────────────────────────────────────────────
-with st.expander("📄 View spectrum data table"):
+with st.expander("View spectrum data table"):
     import pandas as pd
-    df_display = pd.DataFrame({"Wavelength (µm)": wavelength, flux_label: flux})
+    df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
     st.dataframe(df_display, use_container_width=True)
