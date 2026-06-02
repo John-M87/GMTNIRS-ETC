@@ -1,0 +1,4 @@
+gollum>=0.4.3
+plotly
+streamlit
+muler>=0.5.6
