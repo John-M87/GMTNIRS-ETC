@@ -28,7 +28,7 @@ MODEL_PATH = st.sidebar.text_input(
 DATA_PATH = st.sidebar.text_input(
     "Data file path",
     value="/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/2mass0559_59.dat",
-    help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength[µm], flux).",
+    help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength, flux).",
 )
 show_data = st.sidebar.checkbox("Overplot observed data", value=True)
 
@@ -181,7 +181,7 @@ fig.add_trace(
         mode="lines",
         name=f"Teff={teff} K  log g={logg}  [M/H]={metallicity}  vsini={vsini:.0f}  RV={rv:+.0f} km/s",
         line=dict(color="#f77f00", width=1.5),
-        hovertemplate="λ = %{x:.4f} µm<br>Flux = %{y:.4e}<extra></extra>",
+        hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra></extra>",
     )
 )
 
@@ -193,7 +193,7 @@ if show_data and DATA_PATH:
         df_data = pd.read_csv(
             DATA_PATH, sep=r"\s+", comment="#", names=["wave", "flux"]
         )
-        # Convert µm → Å to match the model wavelength axis
+        # Convert um → Å to match the model wavelength axis
         data_wave = df_data["wave"].values * 1e4
         data_flux = df_data["flux"].values
 
@@ -213,7 +213,7 @@ if show_data and DATA_PATH:
                 name="Observed data",
                 line=dict(color="#4cc9f0", width=1.0),
                 opacity=0.8,
-                hovertemplate="λ = %{x:.2f} Å<br>Flux = %{y:.4f}<extra>Data</extra>",
+                hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra>Data</extra>",
             )
         )
     except FileNotFoundError:
