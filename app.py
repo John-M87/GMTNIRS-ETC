@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from gollum.sonora import SonoraSpectrum
 import astropy.units as u
 
-# ── Page config ──────────────────────────────────────────────────────────────
+# Page config
 st.set_page_config(page_title="Sonora Spectrum Explorer", layout="wide")
 st.title("Sonora-Bobcat Spectrum Explorer")
 st.markdown(
@@ -15,7 +16,7 @@ st.markdown(
     "[Sonora-Bobcat 2021](https://zenodo.org/record/5063476) grid using **gollum**."
 )
 
-# ── Sidebar – model parameters ────────────────────────────────────────────────
+# Sidebar – model parameters
 st.sidebar.header("Model Parameters")
 
 MODEL_PATH = st.sidebar.text_input(
@@ -27,8 +28,17 @@ MODEL_PATH = st.sidebar.text_input(
 DATA_PATH = st.sidebar.text_input(
     "Data file path",
     value="/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/2mass0559_59.dat",
-    help="Absolute path to the data file.",
+    help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength[µm], flux).",
 )
+show_data = st.sidebar.checkbox("Overplot observed data", value=True)
+
+st.sidebar.markdown("---")
+st.sidebar.subheader("Wavelength Range (Angstrom)")
+wl_lo = st.sidebar.number_input("Min wavelength (Angstrom)", value=12828.540, min_value=0.1, max_value=50000.0, step=0.1, format="%.2f")
+wl_hi = st.sidebar.number_input("Max wavelength (Angstrom)", value=13017.402, min_value=0.2, max_value=50000.0, step=0.1, format="%.2f")
+
+normalize = st.sidebar.checkbox("Normalize spectrum", value=True)
+st.sidebar.markdown("---")
 
 teff = st.sidebar.slider(
     "Teff (K) - Effective Temperature",
@@ -49,13 +59,6 @@ metallicity = st.sidebar.select_slider(
     options=[-0.5, 0.0, 0.5],
     value=0.0,
 )
-
-st.sidebar.markdown("---")
-st.sidebar.subheader("Wavelength Range (Angstrom)")
-wl_lo = st.sidebar.number_input("Min wavelength (Angstrom)", value=12828.540, min_value=0.1, max_value=50000.0, step=0.1, format="%.2f")
-wl_hi = st.sidebar.number_input("Max wavelength (Angstrom)", value=13017.402, min_value=0.2, max_value=50000.0, step=0.1, format="%.2f")
-
-normalize = st.sidebar.checkbox("Normalize spectrum", value=True)
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Post-Processing")
@@ -105,7 +108,7 @@ norm_scalar = st.sidebar.number_input(
     help="Multiply the final flux by this scalar (e.g. to match a data spectrum's flux level).",
 )
 
-# ── Load & plot spectrum ──────────────────────────────────────────────────────
+# Load & plot spectrum
 @st.cache_resource(show_spinner="Loading Sonora spectrum…")
 def load_spectrum(teff, logg, metallicity, wl_lo, wl_hi, path):
     """Return a SonoraSpectrum (optionally cached by Streamlit)."""
@@ -139,7 +142,7 @@ if flux.size == 0:
     )
     st.stop()
 
-# ── Post-processing chain (mirrors gollum show_dashboard order) ───────────────
+# Post-processing chain (mirrors gollum show_dashboard order)
 processed = spec
 
 # 1. Rotational broadening
@@ -168,7 +171,7 @@ if normalize:
 # 4. Normalization scalar
 flux = flux * norm_scalar
 
-# ── Plotly figure ─────────────────────────────────────────────────────────────
+# Plotly figure
 fig = go.Figure()
 
 fig.add_trace(
@@ -183,6 +186,40 @@ fig.add_trace(
 )
 
 flux_label = "Normalized Flux" if normalize else f"Flux ({spec.flux.unit})"
+
+# Observed data overplot
+if show_data and DATA_PATH:
+    try:
+        df_data = pd.read_csv(
+            DATA_PATH, sep=r"\s+", comment="#", names=["wave", "flux"]
+        )
+        # Convert µm → Å to match the model wavelength axis
+        data_wave = df_data["wave"].values * 1e4
+        data_flux = df_data["flux"].values
+
+        # Normalize by 95th percentile (same as gollum show_dashboard)
+        p95 = np.nanpercentile(data_flux, 95)
+        if p95 != 0:
+            data_flux = data_flux / p95
+
+        # Apply same normalization scalar so the user can scale both together
+        data_flux = data_flux * norm_scalar
+
+        fig.add_trace(
+            go.Scatter(
+                x=data_wave,
+                y=data_flux,
+                mode="lines",
+                name="Observed data",
+                line=dict(color="#4cc9f0", width=1.0),
+                opacity=0.8,
+                hovertemplate="λ = %{x:.2f} Å<br>Flux = %{y:.4f}<extra>Data</extra>",
+            )
+        )
+    except FileNotFoundError:
+        st.warning(f"Data file not found: {DATA_PATH}")
+    except Exception as exc:
+        st.warning(f"Could not load data file: {exc}")
 
 fig.update_layout(
     title=dict(
@@ -199,7 +236,7 @@ fig.update_layout(
 
 st.plotly_chart(fig, use_container_width=True)
 
-# ── Parameter summary ─────────────────────────────────────────────────────────
+# Parameter summary
 st.markdown("---")
 col1, col2, col3, col4, col5 = st.columns(5)
 col1.metric("Teff", f"{teff} K")
@@ -213,8 +250,7 @@ col6.metric("λ min", f"{wl_lo:.1f} Å")
 col7.metric("λ max", f"{wl_hi:.1f} Å")
 col8.metric("Scalar", f"{norm_scalar:.4f}")
 
-# ── Raw data table (expandable) ───────────────────────────────────────────────
+# Raw data table (expandable)
 with st.expander("View spectrum data table"):
-    import pandas as pd
     df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
     st.dataframe(df_display, use_container_width=True)
