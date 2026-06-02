@@ -40,7 +40,7 @@ wl_hi = st.sidebar.number_input("Max wavelength (Angstrom)", value=13017.402, mi
 normalize = st.sidebar.checkbox("Normalize spectrum", value=True)
 st.sidebar.markdown("---")
 
-teff = st.sidebar.slider(
+teff = st.sidebar.number_input(
     "Teff (K) - Effective Temperature",
     min_value=200,
     max_value=2400,
@@ -48,22 +48,26 @@ teff = st.sidebar.slider(
     step=100,
 )
 
-logg = st.sidebar.select_slider(
+logg = st.sidebar.number_input(
     "log g - Surface Gravity",
-    options=[3.25, 3.50, 3.75, 4.00, 4.25, 4.50, 4.75, 5.00, 5.25, 5.50],
+    #options=[3.25, 3.50, 3.75, 4.00, 4.25, 4.50, 4.75, 5.00, 5.25, 5.50],
+    step=0.25,
     value=5.00,
 )
 
-metallicity = st.sidebar.select_slider(
+metallicity = st.sidebar.number_input(
     "Metallicity [M/H]",
-    options=[-0.5, 0.0, 0.5],
+    #options=[-0.5, 0.0, 0.5],
+    min_value=-0.5,
+    max_value=0.5,
+    step=0.5,
     value=0.0,
 )
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Post-Processing")
 
-vsini = st.sidebar.slider(
+vsini = st.sidebar.number_input(
     "v sin i (km/s) - Rotational Broadening",
     min_value=0.0,
     max_value=200.0,
@@ -72,7 +76,7 @@ vsini = st.sidebar.slider(
     help="Rotationally broaden the spectrum. Set to 0 to skip.",
 )
 
-u1 = st.sidebar.slider(
+u1 = st.sidebar.number_input(
     "Limb-darkening u₁",
     min_value=0.0,
     max_value=1.0,
@@ -81,7 +85,7 @@ u1 = st.sidebar.slider(
     help="Linear limb-darkening coefficient for rotational broadening kernel.",
 )
 
-u2 = st.sidebar.slider(
+u2 = st.sidebar.number_input(
     "Limb-darkening u₂",
     min_value=0.0,
     max_value=1.0,
@@ -90,7 +94,7 @@ u2 = st.sidebar.slider(
     help="Quadratic limb-darkening coefficient for rotational broadening kernel.",
 )
 
-rv = st.sidebar.slider(
+rv = st.sidebar.number_input(
     "Radial Velocity (km/s)",
     min_value=-500.0,
     max_value=500.0,
