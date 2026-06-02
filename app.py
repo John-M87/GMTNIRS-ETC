@@ -240,21 +240,6 @@ if show_data and DATA_PATH:
     except Exception as exc:
         st.warning(f"Could not load data file: {exc}")
 
-fig.update_layout(
-    title=dict(
-        text=f"Sonora-Bobcat Model  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}",
-        font=dict(size=16),
-    ),
-    xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
-    yaxis=dict(title=flux_label, showgrid=True, gridcolor="#2e2e2e"),
-    template="plotly_dark",
-    hovermode="x unified",
-    height=520,
-    legend=dict(orientation="h", y=-0.15),
-)
-
-st.plotly_chart(fig, use_container_width=True)
-
 # Photometric magnitude
 try:
     phot = Photometry()
@@ -271,15 +256,29 @@ if phot is not None and show_scaled_photo:
             go.Scatter(
                 x=phot_wave,
                 y=phot_flux,
-                mode="markers",
+                mode="lines",
                 name=f"Scaled {band}-band photometry",
-                marker=dict(color="#f94144", size=10, symbol="diamond"),
+                line=dict(color="#f94144", width=1.5),
                 hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra>Photometry</extra>",
             )
         )
-        st.plotly_chart(fig, use_container_width=True)
     except Exception as exc:
         st.warning(f"Could not overplot scaled photometry: {exc}")
+
+fig.update_layout(
+    title=dict(
+        text=f"Sonora-Bobcat Model  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}",
+        font=dict(size=16),
+    ),
+    xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
+    yaxis=dict(title=flux_label, showgrid=True, gridcolor="#2e2e2e"),
+    template="plotly_dark",
+    hovermode="x unified",
+    height=520,
+    legend=dict(orientation="h", y=-0.15),
+)
+
+st.plotly_chart(fig, use_container_width=True)
 
 # Parameter summary
 st.markdown("---")
