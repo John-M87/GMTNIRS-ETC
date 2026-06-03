@@ -1,0 +1,25 @@
+﻿Object,Notes,,,,,J,J,H,H,K,K,L1,L1,L2,L2,M,M
+,,,,,,,,,,,,,,,,,
+Atmosphere,,,,,,T,1,T,1,T,1,T,1,T,1,T,1
+Primary,,,,,,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95
+Secondary,,,,,,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95
+Window,ZnSe,,,,,T,0.96,T,0.96,T,0.96,T,0.96,T,0.96,T,0.96
+Dichoric fold,Currently build I reflection but change to transmission if better,,,,,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95
+fold mirror,gold,,,,,R,0.99,,0.99,,0.99,,0.99,,0.99,,0.99
+paraboloid,gold,,,,,R,0.99,,0.99,,0.99,,0.99,,0.99,,0.99
+convex mirror,gold,,,,,R,0.99,,0.99,,0.99,,0.99,,0.99,,0.99
+paraboloid,gold,,,,,R,0.99,,0.99,,0.99,,0.99,,0.99,,0.99
+slit,,,,,,T,0.7,,0.7,,0.7,,0.7,,0.7,,0.7
+fold,gold,,,,,R,0.99,,0.99,,0.99,,0.99,,0.99,,0.99
+OAP1,Gold,,,,,R,0.99,R,0.99,R,0.99,R,0.99,R,0.99,R,0.99
+Immersion Grating,Multilayer,,,,,x,0.80,R,0.80,x,0.80,x,0.80,x,0.80,x,0.80
+toroid,Gold,,,,,R,0.99,R,0.99,R,0.99,R,0.99,R,0.99,R,0.99
+lense (elongated),Transmission limited by AR coat for entire bandpass,,,,,T,0.9,,0.9,,0.9,,0.9,,0.9,,0.9
+toroid,gold,,,,,R,0.99,,0.99,,0.99,,0.99,`,0.99,,0.99
+Dichroic (splitter),This one can work either way that works better,,,,,R,0.95,,0.95,,0.95,,0.95,,0.95,,0.95
+cross-dispersion gratin,gold,,,,,x,0.7,,0.7,,0.7,,0.7,,0.7,,0.7
+ZnSe Lens,,,,,,T,0.95,,0.95,,0.95,,0.95,,0.95,,0.95
+ZnSe Lens,,,,,,T,0.95,,0.95,,0.95,,0.95,,0.95,,0.95
+fold,gold,,,,,R,0.99,,0.99,,0.99,,0.99,,0.99,,0.99
+Field flatner,"silicon is what John used, but probably doesn't matter.",,,,,R,0.95,x,0.95,x,0.95,x,0.95,R,0.95,x,0.95
+Detector,AR/HgCdTe,,,,,x,0.95,x,0.95,x,0.95,x,0.9,x,0.9,A,0.9
