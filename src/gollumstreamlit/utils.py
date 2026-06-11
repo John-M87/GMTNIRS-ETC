@@ -15,7 +15,6 @@ PLANK_CONST = 6.626e-27 * u.erg * u.s
 ###########
 ## Signal calculations
 ###########
-
 def calculate_signal(band_total, flux, A_tel, t, R, m, verbose=False):
     """
     Calculate the signal for a given band using the formula:
@@ -42,8 +41,7 @@ def calculate_signal(band_total, flux, A_tel, t, R, m, verbose=False):
 #####################
 ## Noise calculations
 #####################
-
-def calculate_shot_noise(signal, return_squared=True):
+def calculate_shot_noise(signal: np.ndarray, return_squared=True) -> np.ndarray:
     """
     Calculate the shot noise for a given signal using the formula:
     N_shot = sqrt(S)
@@ -174,7 +172,7 @@ def calculate_total_noise(band_info_dict,
     band_info_dict: a dictionary containing the information for each band
     num_pixels: the number of pixels in the band
     magnitude: the magnitude of the source in the band
-    flux: the flux of the source in the band in erg/s/cm^2/Hz
+    flux: the flux in each band in erg/s/cm^2/Hz
     telescope_area: the area of the telescope in cm^2
     integration_time: the total integration time in seconds
     telescope_temp: the temperature of the telescope in Kelvin
@@ -187,22 +185,32 @@ def calculate_total_noise(band_info_dict,
     -----------
     N: the total noise for the given band or a dictionary of total noise for all bands if band is set to "all"
     """
+    print(f"1) : {band_info_dict[band]['total_band_throughput']}")
+    print(f"2) : {flux}")
+    print(f"3) : {telescope_area}")
+    print(f"4) : {integration_time}")
+    print(f"5) : {band_info_dict[band]['R']}")
+    print(f"6) : {magnitude}")
     signal = calculate_signal(
-        band_total=band_info_dict.loc["band_total", band],
+        band_total=band_info_dict[band]["total_band_throughput"],
         flux=flux,
         A_tel=telescope_area,
         t=integration_time,
-        R=band_info_dict.loc["R", band],
+        R=band_info_dict[band]["R"],
         m=magnitude
     )
+    print(f"Signal type for band {band}: {type(signal)}")
+    print(f"Signal for band {band}: {signal}")
     background_noise = calculate_background_noise(
-        wavelength=band_info_dict.loc["wl_center_angstroms", band],
+        wavelength=band_info_dict[band]["wl_center_angstroms"],
         telescope_temp=telescope_temp,
-        band_total=band_info_dict.loc["band_total", band],
+        band_total=band_info_dict[band]["total_band_throughput"],
         t=integration_time,
         num_pix=num_pixels,
-        emissivity=band_info_dict.loc["emissivity", band],
-        R=band_info_dict.loc["R", band]
+        emissivity=band_info_dict[band]["emissivity"],
+        R=band_info_dict[band]["R"],
+        etendue=AOMEGA,
+        telescope_area=telescope_area,
     )
     read_noise = calculate_read_noise(
         num_exposures=num_exposures,
@@ -244,6 +252,15 @@ if __name__ == "__main__":
         "K": {"wl_center_angstroms": BAND_UM["K"]*1e4 * u.angstrom, "color": "green", "wl_center_um": BAND_UM["K"], "R": 65000, "mag": BAND_MAG, "emissivity": 0.27, "SZM": 6.67e-21 * u.erg / (u.s *u.Hz * u.cm**2)},
     }
     
+    from gollumstreamlit.throughput import load_throughput_data, format_throughput_data, get_throughput_per_band
+    throughput_data_df = load_throughput_data("/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv")
+    throughput_data_df_formatted = format_throughput_data(throughput_data_df, bands=list(BAND_INFO_DICT.keys()))
+    total_throughput = get_throughput_per_band(throughput_data_df_formatted, bands=list(BAND_INFO_DICT.keys()))
+    for band in BAND_INFO_DICT.keys():
+        BAND_INFO_DICT[band]["total_band_throughput"] = total_throughput.loc["total_band_throughput", band]
+    
+    #print(BAND_INFO_DICT)
+
     band = "J"
     num_pixels = 100
     magnitude = 14
@@ -252,7 +269,7 @@ if __name__ == "__main__":
     from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes, get_test_spectrum
     synth_spec = get_test_spectrum()
     flux = calculate_flux_for_magnitudes(synth_spec, BAND_INFO_DICT, np.array([magnitude]))
-    print(flux)
+    #print(flux.to_string())
     
     TELESCOPE_TEMP = 275 * u.K # K 
     TELESCOPE_AREA = 3680000 * u.cm**2 # cm^2
@@ -269,7 +286,7 @@ if __name__ == "__main__":
         band_info_dict=BAND_INFO_DICT,
         num_pixels=num_pixels,
         magnitude=magnitude,
-        flux=flux,
+        flux=flux.loc[magnitude, band],
         telescope_area=TELESCOPE_AREA,
         integration_time=integration_time,
         telescope_temp=TELESCOPE_TEMP,
