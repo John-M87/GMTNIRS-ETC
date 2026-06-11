@@ -6,7 +6,7 @@ import pandas as pd
 import astropy.units as u
 import astropy.constants as const
 
-from typing import Union
+from typing import Optional, Union
 
 PLANK_CONST = 6.626e-27 * u.erg * u.s
 
@@ -158,71 +158,6 @@ def calculate_dark_current_noise(dark_current, integration_time, num_pix, return
     
     return N_dark
 
-'''def calculate_total_noise_for_single_band(band_info_dict,
-                          num_pixels,
-                          magnitude_array: np.ndarray,
-                          flux: Union[np.ndarray, pd.DataFrame],
-                          telescope_area,
-                          integration_time,
-                          telescope_temp,
-                          etendue,
-                          band: str = "J",
-                          num_exposures=1,
-                          dark_current=0.02,
-                          read_noise_per_pixel_per_exposure=5) -> pd.DataFrame:
-    """
-    Calculate the total noise for a given band
-
-    Parameters:
-    -----------
-    band_info_dict: a dictionary containing the information for each band
-    num_pixels: the number of pixels in the band
-    magnitude_array: a numpy array containing the magnitudes of the source in the band
-    flux: the flux in each band in erg/s/cm^2/Hz
-    telescope_area: the area of the telescope in cm^2
-    integration_time: the total integration time in seconds
-    telescope_temp: the temperature of the telescope in Kelvin
-    band: the band for which to calculate the noise (default value is "J")
-    num_exposures: the number of exposures (default value is 1)
-    dark_current: the dark current in electrons per pixel per second (default value is 0.02)
-    read_noise_per_pixel_per_exposure: the read noise per pixel per exposure in electrons (default value is 5)
-    
-    Returns:
-    -----------
-    N: the total noise for the given band across the given range of magnitudes as a dataframe with the band as the column and the magnitudes as the index and the total noise as the values
-    """
-    signal = calculate_signal(
-        band_total=band_info_dict[band]["total_band_throughput"],
-        flux=flux,
-        telescope_area=telescope_area,
-        exposure_time=integration_time,
-        resolving_power=band_info_dict[band]["R"],
-    )
-    background_noise = calculate_background_noise(
-        wavelength=band_info_dict[band]["wl_center_angstroms"],
-        telescope_temp=telescope_temp,
-        band_total=band_info_dict[band]["total_band_throughput"],
-        exposure_time=integration_time,
-        num_pix=num_pixels,
-        emissivity=band_info_dict[band]["emissivity"],
-        resolving_power=band_info_dict[band]["R"],
-        etendue=etendue,
-        telescope_area=telescope_area,
-    )
-    read_noise = calculate_read_noise(
-        num_exposures=num_exposures,
-        num_pix=num_pixels,
-        read_noise_per_pixel_per_exposure=read_noise_per_pixel_per_exposure,  # Default value
-    )
-    dark_current = calculate_dark_current_noise(
-        dark_current=dark_current, # electrons/s
-        integration_time=integration_time,
-        num_pix=num_pixels
-    )
-
-    N = np.sqrt(calculate_shot_noise(signal).value + background_noise.value + read_noise + dark_current.value)
-    return N'''
-
 def calculate_total_noise(band_info_dict: dict,
                           num_pixels: int,
                           magnitude_array: np.ndarray,
@@ -234,7 +169,8 @@ def calculate_total_noise(band_info_dict: dict,
                           band: Union[str, list[str]] = "all",
                           num_exposures: int = 1,
                           dark_current: float = 0.02,
-                          read_noise_per_pixel_per_exposure: float = 5) -> pd.DataFrame:
+                          read_noise_per_pixel_per_exposure: float = 5,
+                          signal: Optional[np.ndarray] = None) -> pd.DataFrame:
     """
     Calculate the total noise for a given band
 
@@ -251,56 +187,66 @@ def calculate_total_noise(band_info_dict: dict,
     num_exposures: the number of exposures (default value is 1)
     dark_current: the dark current in electrons per pixel per second (default value is 0.02)
     read_noise_per_pixel_per_exposure: the read noise per pixel per exposure in electrons (default value is 5)
-    
+    signal: the signal calculated from the calculate_signal function (default value is None)
     Returns:
     -----------
     N: a dataframe with the bands as columns and the magnitudes as the index, containing the total noise for each band at each magnitude.
     If band is set to a specific band, returns a dataframe with only that band as the column.
     """
-    bands_to_calc = list(band_info_dict.keys()) if band == "all" else [*band]
-    noise_df = pd.DataFrame(index=magnitude_array, columns=bands_to_calc, dtype=float)
+    bands_to_calc = list(band_info_dict.keys()) if band == "all" else ([band] if isinstance(band, str) else list(band))
 
-    for b in bands_to_calc:
-        for mag in magnitude_array:
-            flux_val = flux.loc[mag, b] if isinstance(flux, pd.DataFrame) else flux
+    # Unpack band-dependent parameters as 1D arrays - shape (n_bands,)
+    band_totals = np.array([band_info_dict[b]["total_band_throughput"] for b in bands_to_calc])
+    resolving_powers = np.array([band_info_dict[b]["R"] for b in bands_to_calc])
+    wavelengths = u.Quantity([band_info_dict[b]["wl_center_angstroms"] for b in bands_to_calc])
+    emissivities = np.array([band_info_dict[b]["emissivity"] for b in bands_to_calc])
 
-            signal = calculate_signal(
-                band_total=band_info_dict[b]["total_band_throughput"],
-                flux=flux_val,
-                telescope_area=telescope_area,
-                exposure_time=integration_time,
-                resolving_power=band_info_dict[b]["R"],
-            )
-            background_noise = calculate_background_noise(
-                wavelength=band_info_dict[b]["wl_center_angstroms"],
-                telescope_temp=telescope_temp,
-                band_total=band_info_dict[b]["total_band_throughput"],
-                exposure_time=integration_time,
-                num_pix=num_pixels,
-                emissivity=band_info_dict[b]["emissivity"],
-                resolving_power=band_info_dict[b]["R"],
-                etendue=etendue,
-                telescope_area=telescope_area,
-            )
-            read_noise = calculate_read_noise(
-                num_exposures=num_exposures,
-                num_pix=num_pixels,
-                read_noise_per_pixel_per_exposure=read_noise_per_pixel_per_exposure,
-            )
-            dark_current_noise = calculate_dark_current_noise(
-                dark_current=dark_current,
-                integration_time=integration_time,
-                num_pix=num_pixels,
-            )
+    # flux_arr shape: (n_mags, n_bands) - vectorized over both magnitudes and bands
+    flux_arr = flux[bands_to_calc].values.astype(float) if isinstance(flux, pd.DataFrame) else np.asarray(flux, dtype=float)
 
-            noise_df.loc[mag, b] = np.sqrt(
-                calculate_shot_noise(signal).value
-                + background_noise.value
-                + read_noise
-                + dark_current_noise.value
-            )
+    # read and dark current noise are magnitude- and band-independent - compute once
+    read_noise = calculate_read_noise(
+        num_exposures=num_exposures,
+        num_pix=num_pixels,
+        read_noise_per_pixel_per_exposure=read_noise_per_pixel_per_exposure,
+    )
+    dark_current_noise = calculate_dark_current_noise(
+        dark_current=dark_current,
+        integration_time=integration_time,
+        num_pix=num_pixels,
+    )
 
-    return noise_df
+    # signal: (n_mags, n_bands) via broadcasting flux (n_mags, n_bands) with band params (n_bands,)
+    if signal is None:
+        signal = calculate_signal(
+            band_total=band_totals,
+            flux=flux_arr,
+            telescope_area=telescope_area,
+            exposure_time=integration_time,
+            resolving_power=resolving_powers,
+        )
+
+    # background noise: (n_bands,) - broadcasts over magnitudes axis
+    background_noise = calculate_background_noise(
+        wavelength=wavelengths,
+        telescope_temp=telescope_temp,
+        band_total=band_totals,
+        exposure_time=integration_time,
+        num_pix=num_pixels,
+        emissivity=emissivities,
+        resolving_power=resolving_powers,
+        etendue=etendue,
+        telescope_area=telescope_area,
+    )
+
+    noise_arr = np.sqrt(
+        calculate_shot_noise(signal).value
+        + background_noise.value
+        + read_noise
+        + dark_current_noise.value
+    )
+
+    return pd.DataFrame(noise_arr, index=magnitude_array, columns=bands_to_calc)
 
 def calculate_SNR(signal, noise):
     """
