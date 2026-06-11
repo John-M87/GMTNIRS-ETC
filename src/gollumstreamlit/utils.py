@@ -350,6 +350,7 @@ if __name__ == "__main__":
         telescope_area=TELESCOPE_AREA,
         integration_time=integration_time,
         telescope_temp=TELESCOPE_TEMP,
+        exposure_time=exposure_time,
         etendue=AOMEGA,
         band=band,
         num_exposures=num_exposures,
