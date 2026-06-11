@@ -1,52 +1,51 @@
-﻿Object,Composition,Throughput,Warm Emissivity,,,J,J,H,H,K,K,L1,L1,L2,L2,M,M,
-,,,,,,,,,,,,,,,,,,
-Atmosphere,,,,,,T,0.95,T,0.95,T,0.95,T,0.88,T,0.88,T,0.7,
-Primary,,,,,,R,0.85,R,0.85,R,0.85,R,0.85,R,0.85,R,0.85,
-Secondary,,,,,,R,0.92,R,0.92,R,0.92,R,0.92,R,0.92,R,0.92,
-Tertiary,,,,,,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,
-Window,ZnSe,,,,,T,0.96,T,0.96,T,0.96,T,0.96,T,0.96,T,0.96,
-Fold onto upper level,Gold,,,,,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
-OAP1,Gold,,,,,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
-Pupil Stop,Nothing,,,,,T,0.98,T,0.98,T,0.98,T,0.98,T,0.98,T,0.98,
-OAP2,Gold,,,,,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
-Fold down,Gold,,,,,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
-Fold onto bench,Gold,,,,,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
-Slit,Nothing,,,,,T,0.65,T,0.68,T,0.72,T,0.71,T,0.71,T,0.73,
-JHK/LM Dichroic,Multilayer,,,,,R,0.98,R,0.98,R,0.98,T,0.93,T,0.93,T,0.93,
-Achromat Collimator,2 lenses,,,,,T,0.96,T,0.96,T,0.96,x,1,x,1,x,1,
-J/HK Dichroic,Multilayer,,,,,R,0.98,T,0.95,T,0.95,x,1,x,1,x,1,
-fold,Gold,,,,,R,0.98,x,1,x,1,x,1,x,1,x,1,
-Immersion Grating,Multilayer,,,,,R,0.75,x,1,x,1,x,1,x,1,x,1,
-VPH,Grating,,,,,T,0.92,x,1,x,1,x,1,x,1,x,1,
-Camera,5 Lenses,,,,,T,0.95,x,1,x,1,x,1,x,1,x,1,
-Detector ,AR/HgCdTe,,,,,A,0.95,x,1,x,1,x,1,x,1,x,1,End J
-H/K Dichroic,Multilayer,,,,,x,1,R,0.98,T,0.95,x,1,x,1,x,1,
-Fold,Gold,,,,,x,1,R,0.98,x,1,x,1,x,1,x,1,
-Immersion Grating,Multilayer,,,,,x,1,R,0.75,x,1,x,1,x,1,x,1,
-VPH,Grating,,,,,x,1,T,0.92,x,1,x,1,x,1,x,1,
-Camera,5 Lenses,,,,,x,1,T,0.95,x,1,x,1,x,1,x,1,
-Detector ,AR/HgCdTe,,,,,x,1,A,0.95,x,1,x,1,x,1,x,1,End H
-Immersion Grating,Multilayer,,,,,x,1,x,1,R,0.75,x,1,x,1,x,1,
-VPH,Grating,,,,,x,1,x,1,T,0.92,x,1,x,1,x,1,
-Camera,5 Lenses,,,,,x,1,x,1,x,0.92,x,1,x,1,x,1,
-K Detector,AR/HgCdTe,,,,,x,1,x,1,A,0.95,x,1,x,1,x,1,End K
-OAP3,Gold,,,,,x,1,x,1,x,1,R,0.98,R,0.98,R,0.98,
-L/M Dichroic,Multilayer,,,,,x,1,x,1,x,1,R,0.98,R,0.98,T,0.95,
-Fold,Gold,,,,,x,1,x,1,x,1,R,0.98,R,0.98,x,1,
-Immersion Grating,Multilayer,,,,,x,1,x,1,x,1,R,0.75,R,0.75,x,1,
-OAP4,Gold,,,,,x,1,x,1,x,1,R,0.98,R,0.98,x,1,
-L1/L2 Dichroic,Multilayer,,,,,x,1,x,1,x,1,R,0.98,T,0.93,x,1,
-OAP5,Gold,,,,,x,1,x,1,x,1,R,0.98,R,0.98,x,1,
-Cross-disperser L1,Gold,,,,,x,1,x,1,x,1,R,0.75,x,1,x,1,provisional
-Camera,5 Lenses,,,,,x,1,x,1,x,1,T,0.95,x,1,x,1,
-L1 detectpr,AR/HgCdTe,,,,,x,1,x,1,x,1,A,0.9,x,1,x,1,End L1
-OAP6,Gold,,,,,x,1,x,1,x,1,x,1,R,0.98,x,1,
-Cross-disperserL2,Gold,,,,,x,1,x,1,x,1,x,1,R,0.75,x,1,provisional
-Camera,5 Lenses,,,,,x,1,x,1,x,1,x,1,T,0.95,x,1,
-L2 Detector,AR/HgCdTe,,,,,x,1,x,1,x,1,x,1,A,0.9,x,1,End L2
-Immersion Grating,Multilayer,,,,,x,1,x,1,x,1,x,1,x,1,R,0.75,
-OAP7,Gold,,,,,x,1,x,1,x,1,x,1,x,1,R,0.98,
-OAP8,Gold,,,,,x,1,x,1,x,1,x,1,x,1,R,0.98,
-Cross-Disperser M,Gold,,,,,x,1,x,1,x,1,x,1,x,1,R,0.75,provisional
-Camera,5 Lenses,,,,,x,1,x,1,x,1,x,1,x,1,T,0.95,
-M Detector,AR/HgCdTe,,,,,x,1,x,1,x,1,x,1,x,1,A,0.9,End M
+﻿Object,Composition,J,J,H,H,K,K,L1,L1,L2,L2,M,M,Info
+Atmosphere,,T,0.95,T,0.95,T,0.95,T,0.88,T,0.88,T,0.7,
+Primary,,R,0.85,R,0.85,R,0.85,R,0.85,R,0.85,R,0.85,
+Secondary,,R,0.92,R,0.92,R,0.92,R,0.92,R,0.92,R,0.92,
+Tertiary,,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,R,0.95,
+Window,ZnSe,T,0.96,T,0.96,T,0.96,T,0.96,T,0.96,T,0.96,
+Fold onto upper level,Gold,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
+OAP1,Gold,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
+Pupil Stop,Nothing,T,0.98,T,0.98,T,0.98,T,0.98,T,0.98,T,0.98,
+OAP2,Gold,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
+Fold down,Gold,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
+Fold onto bench,Gold,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,R,0.98,
+Slit,Nothing,T,0.65,T,0.68,T,0.72,T,0.71,T,0.71,T,0.73,
+JHK/LM Dichroic,Multilayer,R,0.98,R,0.98,R,0.98,T,0.93,T,0.93,T,0.93,
+Achromat Collimator,2 lenses,T,0.96,T,0.96,T,0.96,x,1,x,1,x,1,
+J/HK Dichroic,Multilayer,R,0.98,T,0.95,T,0.95,x,1,x,1,x,1,
+fold,Gold,R,0.98,x,1,x,1,x,1,x,1,x,1,
+Immersion Grating,Multilayer,R,0.75,x,1,x,1,x,1,x,1,x,1,
+VPH,Grating,T,0.92,x,1,x,1,x,1,x,1,x,1,
+Camera,5 Lenses,T,0.95,x,1,x,1,x,1,x,1,x,1,
+Detector ,AR/HgCdTe,A,0.95,x,1,x,1,x,1,x,1,x,1,End J
+H/K Dichroic,Multilayer,x,1,R,0.98,T,0.95,x,1,x,1,x,1,
+Fold,Gold,x,1,R,0.98,x,1,x,1,x,1,x,1,
+Immersion Grating,Multilayer,x,1,R,0.75,x,1,x,1,x,1,x,1,
+VPH,Grating,x,1,T,0.92,x,1,x,1,x,1,x,1,
+Camera,5 Lenses,x,1,T,0.95,x,1,x,1,x,1,x,1,
+Detector ,AR/HgCdTe,x,1,A,0.95,x,1,x,1,x,1,x,1,End H
+Immersion Grating,Multilayer,x,1,x,1,R,0.75,x,1,x,1,x,1,
+VPH,Grating,x,1,x,1,T,0.92,x,1,x,1,x,1,
+Camera,5 Lenses,x,1,x,1,x,0.92,x,1,x,1,x,1,
+K Detector,AR/HgCdTe,x,1,x,1,A,0.95,x,1,x,1,x,1,End K
+OAP3,Gold,x,1,x,1,x,1,R,0.98,R,0.98,R,0.98,
+L/M Dichroic,Multilayer,x,1,x,1,x,1,R,0.98,R,0.98,T,0.95,
+Fold,Gold,x,1,x,1,x,1,R,0.98,R,0.98,x,1,
+Immersion Grating,Multilayer,x,1,x,1,x,1,R,0.75,R,0.75,x,1,
+OAP4,Gold,x,1,x,1,x,1,R,0.98,R,0.98,x,1,
+L1/L2 Dichroic,Multilayer,x,1,x,1,x,1,R,0.98,T,0.93,x,1,
+OAP5,Gold,x,1,x,1,x,1,R,0.98,R,0.98,x,1,
+Cross-disperser L1,Gold,x,1,x,1,x,1,R,0.75,x,1,x,1,provisional
+Camera,5 Lenses,x,1,x,1,x,1,T,0.95,x,1,x,1,
+L1 detectpr,AR/HgCdTe,x,1,x,1,x,1,A,0.9,x,1,x,1,End L1
+OAP6,Gold,x,1,x,1,x,1,x,1,R,0.98,x,1,
+Cross-disperserL2,Gold,x,1,x,1,x,1,x,1,R,0.75,x,1,provisional
+Camera,5 Lenses,x,1,x,1,x,1,x,1,T,0.95,x,1,
+L2 Detector,AR/HgCdTe,x,1,x,1,x,1,x,1,A,0.9,x,1,End L2
+Immersion Grating,Multilayer,x,1,x,1,x,1,x,1,x,1,R,0.75,
+OAP7,Gold,x,1,x,1,x,1,x,1,x,1,R,0.98,
+OAP8,Gold,x,1,x,1,x,1,x,1,x,1,R,0.98,
+Cross-Disperser M,Gold,x,1,x,1,x,1,x,1,x,1,R,0.75,provisional
+Camera,5 Lenses,x,1,x,1,x,1,x,1,x,1,T,0.95,
+M Detector,AR/HgCdTe,x,1,x,1,x,1,x,1,x,1,A,0.9,End M
