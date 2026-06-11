@@ -82,8 +82,8 @@ def calculate_background_noise(wavelength,
                                num_pix,
                                emissivity,
                                R,
-                               etendue = AOMEGA,
-                               telescope_area = TELESCOPE_AREA,
+                               etendue,
+                               telescope_area,
                                return_squared=True):
     """
     Calculate the background noise for a given band using the formula:
@@ -155,7 +155,17 @@ def calculate_dark_current_noise(dark_current, t, num_pix, return_squared=True):
     
     return N_dark
 
-def calculate_total_noise(band_info_dict, num_pixels, magnitude, flux, telescope_area, integration_time, telescope_temp, band="all", num_exposures=1, dark_current=0.02, read_noise_per_pixel_per_exposure=5):
+def calculate_total_noise(band_info_dict,
+                          num_pixels,
+                          magnitude,
+                          flux,
+                          telescope_area,
+                          integration_time,
+                          telescope_temp,
+                          band="all",
+                          num_exposures=1,
+                          dark_current=0.02,
+                          read_noise_per_pixel_per_exposure=5):
     """
     Calculate the total noise for a given band
 
@@ -186,7 +196,7 @@ def calculate_total_noise(band_info_dict, num_pixels, magnitude, flux, telescope
         m=magnitude
     )
     background_noise = calculate_background_noise(
-        wavelength=band_info_dict.loc["wl_center_angstroms", band] * u.angstrom,
+        wavelength=band_info_dict.loc["wl_center_angstroms", band],
         telescope_temp=telescope_temp,
         band_total=band_info_dict.loc["band_total", band],
         t=integration_time,
@@ -208,6 +218,18 @@ def calculate_total_noise(band_info_dict, num_pixels, magnitude, flux, telescope
     N = np.sqrt(calculate_shot_noise(signal).value + background_noise.value + read_noise + dark_current.value)
     return N
 
+def calculate_SNR(signal, noise):
+    """
+    Calculate the signal-to-noise ratio (SNR) using the formula:
+    SNR = S / N
+
+    Parameters:
+    signal: the signal calculated from the calculate_signal function
+    noise: the noise calculated from the calculate_noise function
+    """
+    SNR = signal / noise
+    return SNR
+
 if __name__ == "__main__":
     # Example usage
     J_UM = 1.23
@@ -224,11 +246,16 @@ if __name__ == "__main__":
     
     band = "J"
     num_pixels = 100
-    magnitude = 20
-    flux = 1e-29 * u.erg / (u.s * u.cm**2 * u.Hz) # Example flux value in erg/s/cm^2/Hz
+    magnitude = 14
+    
+    #flux = 1e-29 * u.erg / (u.s * u.cm**2 * u.Hz) # Example flux value in erg/s/cm^2/Hz
+    from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes, get_test_spectrum
+    synth_spec = get_test_spectrum()
+    flux = calculate_flux_for_magnitudes(synth_spec, BAND_INFO_DICT, np.array([magnitude]))
+    print(flux)
+    
     TELESCOPE_TEMP = 275 * u.K # K 
-    TELESCOPE_DIAMETER = 24500 * u.cm # cm
-    TELESCOPE_AREA = 3680000 * u.cm**2 #np.pi * (TELESCOPE_DIAMETER/2)**2 # cm^2
+    TELESCOPE_AREA = 3680000 * u.cm**2 # cm^2
     AOMEGA = 4.15e-08 * u.sr * u.cm**2 # The etendue, the product of the telescope area and the solid angle of a single pixel.
 
     exposure_time = 300 * u.s # 5 minute exposure time

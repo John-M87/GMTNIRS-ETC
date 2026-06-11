@@ -50,25 +50,24 @@ def calculate_flux_for_magnitudes(synth_spec, bands: dict, mag_range: np.ndarray
             flux_df.loc[mag, band] = band_flux
     return flux_df
 
-if __name__ == "__main__":
-    # Example usage
-    # Load a synthetic spectrum from the Sonora grid
-    teff = 10000
-    logg = 4.5
-    metallicity = -0.5
-    # wl in angstroms
-    wl_lo = 10828.540 #12828.540
-    wl_hi = 26017.402 #13017.402
-    #spectrum = SonoraSpectrum(
+def get_test_spectrum(teff=10000, logg=4.5, metallicity=-0.5, wl_lo=10828.540, wl_hi=26017.402, download=True):
+    """
+    Get a test spectrum from the Sonora grid with the given parameters
+    """
     spectrum = PHOENIXSpectrum(
             teff=teff,
             logg=logg,
             Z=metallicity,
             wl_lo=wl_lo,
             wl_hi=wl_hi,
-            download=True,
-            #path=MODEL_PATH,
+            download=download,
         )
+    return spectrum
+
+if __name__ == "__main__":
+    # Example usage
+    # Load a synthetic spectrum from the Sonora grid
+    spectrum = get_test_spectrum()
     
     # Define the bands and magnitude range to calculate the flux values for
     bands = {
