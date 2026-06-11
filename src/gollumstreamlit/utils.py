@@ -27,12 +27,18 @@ def calculate_signal(band_total: np.ndarray,
     Calculate the signal for a given band over an array of flux values using the formula:
     S = 
 
-    Parameters:
-    band_total: total throughput for the band
-    flux: the flux in each band in erg/s/cm^2/Hz
-    telescope_area: area of the telescope
-    integration_time: integration time
-    resolving_power: resolution of the spectrograph
+    Parameters
+    ----------
+    band_total : np.ndarray
+        Total throughput for the band
+    flux : np.ndarray
+        The flux in each band in erg/s/cm^2/Hz
+    telescope_area : np.ndarray
+        Area of the telescope
+    integration_time : np.ndarray
+        Integration time
+    resolving_power : np.ndarray
+        Resolution of the spectrograph
     """
     if verbose:
         #print(f"Band total: {band_total}", f"Detector total SZM: {detector_total_szm}", f"Telescope area: {A_tel}", f"Exposure time: {t}", f"Resolution: {R}", f"Magnitude: {m}", f"Flux: {flux}")
@@ -52,8 +58,12 @@ def calculate_shot_noise(signal: np.ndarray,
     Calculate the shot noise for a given signal using the formula:
     N_shot = sqrt(S)
 
-    Parameters:
-    signal: the signal calculated from the calculate_signal function
+    Parameters
+    ----------
+    signal : np.ndarray
+        The signal as an array with shape (n_mags, n_bands)
+    return_squared : bool, optional
+        Whether to return the squared shot noise (default value is True)
     """
     if return_squared:
         return signal
@@ -124,11 +134,16 @@ def calculate_read_noise(num_exposures, num_pix, read_noise_per_pixel_per_exposu
     Calculate the read noise for a given band using the formula:
     N_{read} = \sqrt{n_{pix} \times read\_noise\_per\_pixel^2}
 
-    Parameters:
-    num_exposures: the number of exposures
-    num_pix: the number of pixels
-    read_noise_per_pixel_per_exposure: the read noise per pixel per exposure in electrons (default value is 5)
-    return_squared: whether to return the squared read noise (default value is True)
+    Parameters
+    ----------
+    num_exposures : int
+        The number of exposures
+    num_pix : int
+        The number of pixels
+    read_noise_per_pixel_per_exposure : float, optional
+        The read noise per pixel per exposure in electrons (default value is 5)
+    return_squared : bool, optional
+        Whether to return the squared read noise (default value is True)
     """
     S_read = num_exposures * num_pix * read_noise_per_pixel_per_exposure**2
     
@@ -144,10 +159,16 @@ def calculate_dark_current_noise(dark_current, integration_time, num_pix, return
     Calculate the dark current noise for a given band using the formula:
     N_{dark} = \sqrt{S_{dark}} = \sqrt{dark\_current \times integration\_time \times num\_pix}
 
-    Parameters:
-    dark_current: the dark current in electrons per pixel per second
-    integration_time: integration time in seconds
-    num_pix: number of pixels
+    Parameters
+    ----------
+    dark_current : float
+        The dark current in electrons per pixel per second
+    integration_time : float
+        Integration time in seconds
+    num_pix : int
+        Number of pixels
+    return_squared : bool, optional
+        Whether to return the squared dark current noise (default value is True)
     """
     S_dark = dark_current * integration_time * num_pix
     
@@ -175,23 +196,37 @@ def calculate_total_noise(band_info_dict: dict,
     """
     Calculate the total noise for a given band
 
-    Parameters:
+    Parameters
     -----------
-    band_info_dict: a dictionary containing the information for each band
-    num_pixels: the number of pixels in the band
-    magnitude_array: a numpy array containing the magnitudes of the source in each band
-    flux: the flux in each band in erg/s/cm^2/Hz
-    telescope_area: the area of the telescope in cm^2
-    integration_time: the total integration time in seconds
-    telescope_temp: the temperature of the telescope in Kelvin
-    exposure_time: the exposure time in seconds
-    band: the band for which to calculate the noise, when set to "all" returns the noise for all bands as a dictionary (default value is "all")
-    num_exposures: the number of exposures (default value is 1)
-    dark_current: the dark current in electrons per pixel per second (default value is 0.02)
-    read_noise_per_pixel_per_exposure: the read noise per pixel per exposure in electrons (default value is 5)
-    signal: the signal calculated from the calculate_signal function (default value is None)
-    Returns:
-    -----------
+    band_info_dict : dict
+        A dictionary containing the information for each band
+    num_pixels : int
+        The number of pixels in the band
+    magnitude_array : np.ndarray
+        A numpy array containing the magnitudes of the source in each band
+    flux : Union[np.ndarray, pd.DataFrame]
+        The flux in each band in erg/s/cm^2/Hz
+    telescope_area : float
+        The area of the telescope in cm^2
+    integration_time : float
+        The total integration time in seconds
+    telescope_temp : float
+        The temperature of the telescope in Kelvin
+    exposure_time : float
+        The exposure time in seconds
+    band : Union[str, list[str]]
+        The band for which to calculate the noise, when set to "all" returns the noise for all bands as a dictionary (default value is "all")
+    num_exposures : int, optional
+        The number of exposures (default value is 1)
+    dark_current : float, optional
+        The dark current in electrons per pixel per second (default value is 0.02)
+    read_noise_per_pixel_per_exposure : float, optional
+        The read noise per pixel per exposure in electrons (default value is 5)
+    signal : Optional[np.ndarray], optional
+        The signal calculated from the calculate_signal function (default value is None)
+    
+    Returns
+    --------
     N: a dataframe with the bands as columns and the magnitudes as the index, containing the total noise for each band at each magnitude.
     If band is set to a specific band, returns a dataframe with only that band as the column.
     """
