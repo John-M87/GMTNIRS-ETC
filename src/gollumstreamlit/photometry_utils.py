@@ -20,7 +20,10 @@ def generate_photometry(synth_spec, bands, mags):
         phot_list.append(phot)
     return phot_list
 
-def calculate_flux_for_magnitudes(synth_spec, bands: dict, mag_range: np.ndarray, verbose: bool=False) -> pd.DataFrame:
+def calculate_flux_for_magnitudes(synth_spec,
+                                  bands: dict,
+                                  mag_range: np.ndarray,
+                                  verbose: bool=False) -> pd.DataFrame:
     """
     Calculate the flux values for a given spectrum over an array of magnitudes for each band and return it as a dataframe
     
@@ -30,6 +33,9 @@ def calculate_flux_for_magnitudes(synth_spec, bands: dict, mag_range: np.ndarray
     bands: a dictionary containing the information for each band, including the central wavelength in angstroms and microns indexed by the band name
     mag_range: a numpy array containing values at which to calculate the flux values for each band, in magnitudes
     verbose: a boolean indicating whether to print detailed information during the calculation (default value is False)
+    Returns:
+    --------
+    A dataframe with the magnitudes as the index and the bands as the columns, containing the calculated flux values for each band at each magnitude
     """
     flux_df = pd.DataFrame(index=mag_range, columns=bands.keys())
     for band in bands.keys():
