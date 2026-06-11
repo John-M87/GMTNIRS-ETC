@@ -6,21 +6,7 @@ import pandas as pd
 import astropy.units as u
 import astropy.constants as const
 
-from muler.utilities import photometry as Photometry
-
 PLANK_CONST = 6.626e-27 * u.erg * u.s
-
-##############################
-## Photometry utilities
-##############################
-
-def generate_photometry(synth_spec, bands, mags):
-    phot_list = []
-    for band, mag in zip(bands, mags):
-        phot = Photometry()
-        phot = phot.scale(synth_spec=synth_spec, band=band, mag=mag)
-        phot_list.append(phot)
-    return phot_list
 
 #############################
 ## SNR Utilities
@@ -174,6 +160,7 @@ def calculate_total_noise(band_info_dict, num_pixels, magnitude, flux, telescope
     Calculate the total noise for a given band
 
     Parameters:
+    -----------
     band_info_dict: a dictionary containing the information for each band
     num_pixels: the number of pixels in the band
     magnitude: the magnitude of the source in the band
@@ -187,6 +174,7 @@ def calculate_total_noise(band_info_dict, num_pixels, magnitude, flux, telescope
     read_noise_per_pixel_per_exposure: the read noise per pixel per exposure in electrons (default value is 5)
     
     Returns:
+    -----------
     N: the total noise for the given band or a dictionary of total noise for all bands if band is set to "all"
     """
     signal = calculate_signal(

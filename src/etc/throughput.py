@@ -3,8 +3,8 @@ import pandas as pd
 
 #from gollum.sonora import SonoraSpectrum
 #from gollum.phoenix import PHOENIXSpectrum, PHOENIXGrid
-import astropy.units as u
-import astropy.constants as const
+#import astropy.units as u
+#import astropy.constants as const
 
 THROUGHPUT_BANDS = ["J", "H", "K", "L1", "L2", "M"]
 
