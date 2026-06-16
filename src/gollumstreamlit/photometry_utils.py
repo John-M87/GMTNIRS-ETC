@@ -212,6 +212,12 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
 
     c_um_per_s = const.c.to(u.micron / u.s).value
 
+    # A magnitude only rescales the spectrum by a constant factor (10 ** (-0.4 * mag)),
+    # so each band is scaled once (at mag = 0) and the per-magnitude factors are
+    # applied by broadcasting.
+    mag_range = np.asarray(mag_range, dtype=float)
+    mag_scale = 10.0 ** (-0.4 * mag_range)  # (n_mags,)
+
     flux_arr = np.full((len(mag_range), wl_um.size), np.nan)
     for band in bands.keys():
         if "wl_range_um" not in bands[band]:
@@ -224,15 +230,28 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
             continue
 
         band_wl_idx = np.where(band_mask)[0]
-        for m, mag in enumerate(mag_range):
-            phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=mag)
-            for w in band_wl_idx:
-                # closest spectrum sample to this wavelength
-                idx = (np.abs(phot.wavelength - wl_angstrom[w])).argmin()
-                band_flux = phot.flux[idx].value * ((wl_um[w] ** 2) / c_um_per_s)
-                if verbose:
-                    print(f"Band: {band}, Magnitude: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {band_flux}")
-                flux_arr[m, w] = band_flux
+
+        # Scale the spectrum a single time; every magnitude is a constant rescaling.
+        phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=0.0)
+        spec_wl = phot.wavelength.to(u.angstrom).value
+        spec_flux = phot.flux.value
+
+        # Closest spectrum sample for every band wavelength at once. The spectrum grid
+        # is monotonically increasing, so a binary search replaces the per-wavelength argmin.
+        target_wl = wl_angstrom.value[band_wl_idx]
+        idx = np.clip(np.searchsorted(spec_wl, target_wl), 1, spec_wl.size - 1)
+        idx -= (np.abs(target_wl - spec_wl[idx - 1]) < np.abs(target_wl - spec_wl[idx])).astype(int)
+
+        # Flux at mag = 0, with the f_lambda -> f_nu conversion applied per wavelength.
+        base_flux = spec_flux[idx] * ((wl_um[band_wl_idx] ** 2) / c_um_per_s)  # (n_band_wl,)
+
+        # (n_mags, 1) * (1, n_band_wl) -> (n_mags, n_band_wl)
+        flux_arr[:, band_wl_idx] = mag_scale[:, None] * base_flux[None, :]
+
+        if verbose:
+            for m, mag in enumerate(mag_range):
+                for j, w in enumerate(band_wl_idx):
+                    print(f"Band: {band}, Magnitude: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {flux_arr[m, w]}")
     return flux_arr
 
 def get_test_spectrum(teff=10000, logg=4.5, metallicity=-0.5, wl_lo=10828.540, wl_hi=26017.402, download=True):
