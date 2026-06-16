@@ -83,39 +83,23 @@ st.sidebar.header("Stellar Model")
 
 model_choice = st.sidebar.selectbox(
     "Model grid",
-    options=["Sonora-Bobcat 2021", "PHOENIX"],
+    options=["PHOENIX", "Sonora-Bobcat 2021"],
     index=0,
     help="Choose which synthetic spectral grid to load.",
 )
-is_phoenix = model_choice == "PHOENIX"
-
-if is_phoenix:
-    download = st.sidebar.checkbox(
-        "Download from FTP",
-        value=False,
-        help="Fetch PHOENIX models from the server instead of a local path.",
-    )
-    MODEL_PATH = st.sidebar.text_input(
-        "PHOENIX model path",
-        value="/Users/johnny/Documents/GitHub/UTREU/gollum_models/raw/PHOENIX/",
-        help="Absolute path to the directory containing the PHOENIX model files (ignored when downloading).",
-        disabled=download,
-    )
-else:
-    download = False
-    MODEL_PATH = st.sidebar.text_input(
-        "Sonora-Bobcat model path",
-        value="/Users/johnny/Documents/GitHub/UTREU/gollum_models/raw/SonoraBobcat2021/",
-        help="Absolute path to the directory containing the Sonora-Bobcat model files.",
-    )
+download = st.sidebar.checkbox(
+    "Download from FTP",
+    value=True,
+    help="Fetch models from the server instead of a local path.",
+)
 
 # ---------------------------------------------------------------------------
 # Sidebar – model parameters
 # ---------------------------------------------------------------------------
-st.sidebar.markdown("---")
-st.sidebar.header("Model Parameters")
+#st.sidebar.markdown("---")
+st.sidebar.subheader("Model Parameters")
 
-if is_phoenix:
+if model_choice == "PHOENIX":
     teff_points = PHOENIX_TEFF_POINTS
     logg_points = PHOENIX_LOGG_POINTS
     metallicity_points = PHOENIX_METALLICITY_POINTS
@@ -157,13 +141,13 @@ metallicity = st.sidebar.selectbox(
     help="Metallicity. Must be a point on the selected model grid.",
 )
 
-st.sidebar.markdown("---")
-st.sidebar.subheader("Wavelength Range (Angstrom)")
+#st.sidebar.markdown("---")
+#st.sidebar.subheader("Wavelength Range (Angstrom)")
 wl_lo = st.sidebar.number_input(
     "Min wavelength (Angstrom)",
     value=default_wl_lo,
     min_value=0.1,
-    max_value=60000.0,
+    max_value=60_000.0,
     step=0.1,
     format="%.2f",
 )
@@ -171,34 +155,83 @@ wl_hi = st.sidebar.number_input(
     "Max wavelength (Angstrom)",
     value=default_wl_hi,
     min_value=0.2,
-    max_value=60000.0,
+    max_value=60_000.0,
     step=0.1,
     format="%.2f",
 )
 
-normalize = st.sidebar.checkbox("Normalize spectrum", value=True)
+normalize = st.sidebar.checkbox("Normalize spectrum", value=False)
 
 # ---------------------------------------------------------------------------
-# Sidebar – data & photometry
+# Sidebar – ETC (Signal / Noise / SNR)
 # ---------------------------------------------------------------------------
 st.sidebar.markdown("---")
-st.sidebar.subheader("Data & Photometry")
+st.sidebar.header("ETC (Signal / Noise / SNR)")
 
-DATA_PATH = st.sidebar.text_input(
-    "Data file path",
-    value="/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/2mass0559_59.dat",
-    help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength, flux).",
-)
-show_data = st.sidebar.checkbox("Overplot observed data", value=True)
+etc_instruments = [p.name for p in sorted(THROUGHPUT_DIR.glob("*")) if p.is_dir()]
+if not etc_instruments:
+    etc_instruments = ["GMTNIRS"]
 
-band = st.sidebar.selectbox(
-    "Band",
-    options=["U", "B", "V", "R", "I", "J", "H", "K"],
-    index=5,
-    help="Photometric band used to scale the spectrum.",
+etc_instrument = st.sidebar.selectbox(
+    "Instrument",
+    options=etc_instruments,
+    index=etc_instruments.index("GMTNIRS") if "GMTNIRS" in etc_instruments else 0,
+    help="Instrument throughput sheet used for the Signal / Noise / SNR tabs.",
 )
-band_mag = st.sidebar.number_input("Band magnitude", value=0, step=1)
-show_scaled_photo = st.sidebar.checkbox("Overplot scaled photometry", value=True)
+
+etc_bands = st.sidebar.multiselect(
+    "Bands",
+    options=list(ETC_BAND_UM.keys()),
+    default=list(ETC_BAND_UM.keys()),
+    help="Photometric bands included in the ETC calculation.",
+)
+
+with st.sidebar.expander("Magnitude range"):
+    mag_min = st.number_input("Min magnitude", value=14.0, step=0.25)
+    mag_max = st.number_input("Max magnitude", value=14.0, step=0.25)
+    mag_step = st.number_input("Magnitude step", value=1.0, min_value=0.1, step=0.1)
+    mag_skip = st.number_input(
+        "Plot every Nth magnitude",
+        value=1,
+        min_value=1,
+        step=1,
+        help="Down-sample the magnitude array when drawing curves (matches the notebook's SKIP_NUM).",
+    )
+
+with st.sidebar.expander("Telescope & detector"):
+    telescope_temp = st.number_input("Telescope temperature (K)", value=275.0, step=5.0)
+    telescope_area = st.number_input(
+        "Telescope area (cm²)", value=3.68e6, step=1e5, format="%.3e"
+    )
+    etendue = st.number_input(
+        "Etendue A·Ω (sr·cm²)", value=4.15e-8, step=1e-9, format="%.3e"
+    )
+    resolving_power = st.number_input("Resolving power R", value=65000, step=1000)
+    emissivity = st.number_input("Emissivity", value=0.27, min_value=0.0, max_value=1.0, step=0.01)
+    num_pixels = st.number_input("Number of pixels", value=5, min_value=1, step=1)
+    read_noise_per_pixel = st.number_input(
+        "Read noise (e⁻/pix/exposure)", value=5.0, min_value=0.0, step=0.5
+    )
+    dark_current = st.number_input(
+        "Dark current (e⁻/s)", value=0.02, min_value=0.0, step=0.01, format="%.3f"
+    )
+
+with st.sidebar.expander("Exposure"):
+    exposure_time = st.number_input("Exposure time (s)", value=300.0, min_value=1.0, step=10.0)
+    total_time = st.number_input(
+        "Total integration time (s)", value=3600.0, min_value=1.0, step=60.0,
+        help="Total on-sky time; the number of exposures is total / exposure time.",
+    )
+
+with st.sidebar.expander("Wavelength grid & telluric"):
+    n_wl_points = st.number_input(
+        "Wavelength grid points", value=4000, min_value=500, max_value=40000, step=500
+    )
+    use_telluric = st.checkbox(
+        "Apply PSG telluric model",
+        value=False,
+        help="Query the Planetary Spectrum Generator for atmospheric transmittance (requires network access; may be slow).",
+    )
 
 # ---------------------------------------------------------------------------
 # Sidebar – post-processing
@@ -252,79 +285,30 @@ norm_scalar = st.sidebar.number_input(
 )
 
 # ---------------------------------------------------------------------------
-# Sidebar – ETC (Signal / Noise / SNR)
+# Sidebar – data & photometry
 # ---------------------------------------------------------------------------
 st.sidebar.markdown("---")
-st.sidebar.header("ETC (Signal / Noise / SNR)")
+st.sidebar.subheader("Data & Photometry")
 
-etc_instruments = [p.name for p in sorted(THROUGHPUT_DIR.glob("*")) if p.is_dir()]
-if not etc_instruments:
-    etc_instruments = ["GMTNIRS"]
-
-etc_instrument = st.sidebar.selectbox(
-    "Instrument",
-    options=etc_instruments,
-    index=etc_instruments.index("GMTNIRS") if "GMTNIRS" in etc_instruments else 0,
-    help="Instrument throughput sheet used for the Signal / Noise / SNR tabs.",
+DATA_PATH = st.sidebar.text_input(
+    "Data file path",
+    value="/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/2mass0559_59.dat",
+    help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength, flux).",
 )
+show_data = st.sidebar.checkbox("Overplot observed data", value=False)
 
-etc_bands = st.sidebar.multiselect(
-    "Bands",
-    options=list(ETC_BAND_UM.keys()),
-    default=list(ETC_BAND_UM.keys()),
-    help="Photometric bands included in the ETC calculation.",
+band = st.sidebar.selectbox(
+    "Band",
+    options=["U", "B", "V", "R", "I", "J", "H", "K"],
+    index=5,
+    help="Photometric band used to scale the spectrum.",
 )
-
-with st.sidebar.expander("Magnitude range"):
-    mag_min = st.number_input("Min magnitude", value=4.0, step=0.5)
-    mag_max = st.number_input("Max magnitude", value=28.0, step=0.5)
-    mag_step = st.number_input("Magnitude step", value=0.5, min_value=0.1, step=0.1)
-    mag_skip = st.number_input(
-        "Plot every Nth magnitude",
-        value=8,
-        min_value=1,
-        step=1,
-        help="Down-sample the magnitude array when drawing curves (matches the notebook's SKIP_NUM).",
-    )
-
-with st.sidebar.expander("Telescope & detector"):
-    telescope_temp = st.number_input("Telescope temperature (K)", value=275.0, step=5.0)
-    telescope_area = st.number_input(
-        "Telescope area (cm²)", value=3.68e6, step=1e5, format="%.3e"
-    )
-    etendue = st.number_input(
-        "Etendue A·Ω (sr·cm²)", value=4.15e-8, step=1e-9, format="%.3e"
-    )
-    resolving_power = st.number_input("Resolving power R", value=65000, step=1000)
-    emissivity = st.number_input("Emissivity", value=0.27, min_value=0.0, max_value=1.0, step=0.01)
-    num_pixels = st.number_input("Number of pixels", value=100, min_value=1, step=1)
-    read_noise_per_pixel = st.number_input(
-        "Read noise (e⁻/pix/exposure)", value=5.0, min_value=0.0, step=0.5
-    )
-    dark_current = st.number_input(
-        "Dark current (e⁻/s)", value=0.02, min_value=0.0, step=0.01, format="%.3f"
-    )
-
-with st.sidebar.expander("Exposure"):
-    exposure_time = st.number_input("Exposure time (s)", value=300.0, min_value=1.0, step=10.0)
-    total_time = st.number_input(
-        "Total integration time (s)", value=3600.0, min_value=1.0, step=60.0,
-        help="Total on-sky time; the number of exposures is total / exposure time.",
-    )
-
-with st.sidebar.expander("Wavelength grid & telluric"):
-    n_wl_points = st.number_input(
-        "Wavelength grid points", value=4000, min_value=500, max_value=40000, step=500
-    )
-    use_telluric = st.checkbox(
-        "Apply PSG telluric model",
-        value=False,
-        help="Query the Planetary Spectrum Generator for atmospheric transmittance (requires network access; may be slow).",
-    )
+band_mag = st.sidebar.number_input("Band magnitude", value=0, step=1)
+show_scaled_photo = st.sidebar.checkbox("Overplot scaled photometry", value=False)
 
 # Load & plot spectrum
 @st.cache_resource(show_spinner="Loading spectrum…")
-def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, path, download):
+def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download):
     """Return a model spectrum for the chosen grid (optionally cached by Streamlit)."""
     if model_choice == "PHOENIX":
         return PHOENIXSpectrum(
@@ -333,7 +317,6 @@ def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, path, dow
             Z=float(metallicity),
             wl_lo=wl_lo,
             wl_hi=wl_hi,
-            path=path,
             download=download,
         )
     return SonoraSpectrum(
@@ -342,7 +325,7 @@ def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, path, dow
         metallicity=float(metallicity),
         wl_lo=wl_lo,
         wl_hi=wl_hi,
-        path=path,
+        download=download,
     )
 
 if wl_lo >= wl_hi:
@@ -351,7 +334,7 @@ if wl_lo >= wl_hi:
 
 try:
     spec = load_spectrum(
-        model_choice, teff, logg, metallicity, wl_lo, wl_hi, MODEL_PATH, download
+        model_choice, teff, logg, metallicity, wl_lo, wl_hi, download
     )
 except Exception as exc:
     st.error(f"Could not load spectrum: {exc}")
@@ -627,8 +610,7 @@ def compute_etc():
     # Synthetic spectrum spanning the full ETC wavelength range (same stellar params).
     etc_spec = load_spectrum(
         model_choice, teff, logg, metallicity,
-        ETC_WL_RANGE_UM[0] * 1e4, ETC_WL_RANGE_UM[1] * 1e4,
-        MODEL_PATH, download,
+        ETC_WL_RANGE_UM[0] * 1e4, ETC_WL_RANGE_UM[1] * 1e4, download,
     )
 
     flux_wl = calculate_flux_for_magnitudes_array(
@@ -703,7 +685,7 @@ tab_spectrum, tab_signal, tab_noise, tab_snr = st.tabs(
 )
 
 with tab_spectrum:
-    st.plotly_chart(fig, use_container_width=True, key="spectrum_chart")
+    st.plotly_chart(fig, width='stretch', key="spectrum_chart")
 
     # Parameter summary
     col1, col2, col3, col4, col5 = st.columns(5)
@@ -726,7 +708,7 @@ with tab_spectrum:
     # Raw data table (expandable)
     with st.expander("View spectrum data table"):
         df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
-        st.dataframe(df_display, use_container_width=True)
+        st.dataframe(df_display, width='stretch')
 
 # Run the ETC pipeline once; reuse the result across the Signal/Noise/SNR tabs.
 etc_result = None
@@ -749,7 +731,7 @@ with tab_signal:
                 etc_result["band_info_dict"], "Signal (e⁻)",
                 f"Signal vs Wavelength  |  {etc_title_suffix}",
             ),
-            use_container_width=True,
+            width='stretch',
             key="signal_chart",
         )
         if not etc_result["telluric_applied"]:
@@ -766,7 +748,7 @@ with tab_noise:
                 etc_result["band_info_dict"], "Noise (e⁻)",
                 f"Noise vs Wavelength  |  {etc_title_suffix}",
             ),
-            use_container_width=True,
+            width='stretch',
             key="noise_chart",
         )
     else:
@@ -781,7 +763,7 @@ with tab_snr:
                 etc_result["band_info_dict"], "SNR",
                 f"SNR vs Wavelength  |  {etc_title_suffix}",
             ),
-            use_container_width=True,
+            width='stretch',
             key="snr_chart",
         )
     else:
