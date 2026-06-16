@@ -70,16 +70,25 @@ def calculate_shot_noise(signal: np.ndarray,
     N_shot = np.sqrt(signal)
     return N_shot
 
-def calculate_blackbody(wavelength, telescope_temp, verbose=False):
+def calculate_blackbody(wavelength: u.Quantity,
+                        telescope_temp: u.Quantity,
+                        verbose: bool = False) -> u.Quantity:
     """
     Calculate the blackbody radiation for a given wavelength and telescope temperature using the Planck function.
 
-    Parameters:
-    wavelength: the wavelength in angstroms
-    telescope_temp: the temperature of the telescope in Kelvin
-    verbose: whether to print the calculated blackbody radiation (default is False)
-    Returns:
-    B_nu: the Planck function B_nu(T) at the given wavelength and telescope temperature in erg/s/cm^2/Hz/sr
+    Parameters
+    ----------
+    wavelength : u.Quantity
+        The wavelength in angstroms
+    telescope_temp : u.Quantity
+        The temperature of the telescope in Kelvin
+    verbose : bool, optional
+        Whether to print the calculated blackbody radiation (default is False)
+    
+    Returns
+    -------
+    B_nu : u.Quantity
+        The Planck function B_nu(T) at the given wavelength and telescope temperature in erg/s/cm^2/Hz/sr
     """
     # Calculate the Planck function B_nu(T) at the given wavelength and telescope temperature
     B_nu = (2 * PLANK_CONST * (const.c.cgs / wavelength)**3) / (np.exp((PLANK_CONST * const.c.cgs) / (wavelength * const.k_B.cgs * telescope_temp) - 1))
@@ -192,7 +201,8 @@ def calculate_total_noise(band_info_dict: dict,
                           num_exposures: int = 1,
                           dark_current: float = 0.02,
                           read_noise_per_pixel_per_exposure: float = 5,
-                          signal: Optional[np.ndarray] = None) -> pd.DataFrame:
+                          signal: Optional[np.ndarray] = None,
+                          return_dataframe: bool = True) -> pd.DataFrame:
     """
     Calculate the total noise for a given band
 
@@ -224,6 +234,8 @@ def calculate_total_noise(band_info_dict: dict,
         The read noise per pixel per exposure in electrons (default value is 5)
     signal : Optional[np.ndarray], optional
         The signal calculated from the calculate_signal function (default value is None)
+    return_dataframe : bool, optional
+        Whether to return the result as a pandas DataFrame or as a numpy array (default value is True)
     
     Returns
     --------
@@ -283,16 +295,27 @@ def calculate_total_noise(band_info_dict: dict,
         + dark_current_noise.value
     )
 
-    return pd.DataFrame(noise_arr, index=magnitude_array, columns=bands_to_calc)
+    if return_dataframe:
+        return pd.DataFrame(noise_arr, index=magnitude_array, columns=bands_to_calc)
+    else:
+        return noise_arr
 
 def calculate_SNR(signal: np.ndarray, noise: np.ndarray) -> np.ndarray:
     """
     Calculate the signal-to-noise ratio (SNR) using the formula:
     SNR = S / N
 
-    Parameters:
-    signal: the signal as an array with shape (n_mags, n_bands)
-    noise: the noise as an array with shape (n_mags, n_bands)
+    Parameters
+    ----------
+    signal : np.ndarray
+        The signal as an array with shape (n_mags, n_bands)
+    noise : np.ndarray
+        The noise as an array with shape (n_mags, n_bands)
+    
+    Returns
+    -------
+    np.ndarray
+        The signal-to-noise ratio as an array with shape (n_mags, n_bands)
     """
     SNR = signal / noise
     return SNR
