@@ -1,0 +1,38 @@
+{
+    "name": "GMTNIRS",
+    "throughput": "path/to/throughput/file",
+    "telescope_info": {
+        "telescope_temp_K": 275,
+        "telescope_area_cm2": 3680000,
+        "telescope_etendue_cm2_sr": 4.15e-08
+    },
+    "bands_info": {
+        "J": {
+            "wl_center_angstroms": 12300,
+            "color": "purple",
+            "wl_center_um": 1.23,
+            "wl_range_lo_um": 1.075,
+            "wl_range_hi_um": 1.350,
+            "R": 65000,
+            "emissivity": 0.27
+        },
+        "H": {
+            "wl_center_angstroms": 16300,
+            "color": "blue",
+            "wl_center_um": 1.63,
+            "wl_range_lo_um": 1.450,
+            "wl_range_hi_um": 1.826,
+            "R": 65000,
+            "emissivity": 0.27
+        },
+        "K": {
+            "wl_center_angstroms": 22000,
+            "color": "green",
+            "wl_center_um": 2.20,
+            "wl_range_lo_um": 1.930,
+            "wl_range_hi_um": 2.480,
+            "R": 65000,
+            "emissivity": 0.27
+        }
+    }
+}
