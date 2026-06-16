@@ -139,6 +139,102 @@ def calculate_flux_for_magnitudes(synth_spec: Spectrum1D,
             flux_df.loc[mag, band] = band_flux
     return flux_df
 
+def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
+                                  bands: dict,
+                                  mag_range: np.ndarray,
+                                  band_centers_only: bool=False,
+                                  wavelengths=None,
+                                  verbose: bool=False) -> np.ndarray:
+    """
+    Calculate the flux values for a given spectrum over an array of magnitudes for each band and return it as a numpy array
+
+    Parameters
+    ----------
+    synth_spec : Spectrum1D-like
+        The synthetic spectrum to calculate the flux values for
+    bands : dict
+        A dictionary containing the information for each band, including the central wavelength in angstroms and microns indexed by the band name.
+        When ``band_centers_only`` is False, each band must also provide its wavelength range under the key ``"wl_range_um"`` as a ``(lo, hi)`` tuple in microns.
+    mag_range : np.ndarray
+        A numpy array containing values at which to calculate the flux values for each band, in magnitudes
+    band_centers_only : bool, optional
+        A boolean indicating whether to use only the band center wavelengths for flux calculation.
+        If False, each band's wavelength range (``"wl_range_um"``) is used and the flux is sampled at the provided ``wavelengths``.
+        (default value is False)
+    wavelengths : array-like or astropy.units.Quantity, optional
+        The set of wavelengths at which to return the flux when ``band_centers_only`` is False.
+        Plain arrays are assumed to be in microns; astropy Quantities are converted automatically.
+        Required when ``band_centers_only`` is False.
+    verbose : bool, optional
+        A boolean indicating whether to print detailed information during the calculation (default value is False)
+
+    Returns
+    --------
+    np.ndarray
+        When ``band_centers_only`` is True, an array of shape ``(n_mags, n_bands)`` with the flux for each band at each magnitude.
+        When ``band_centers_only`` is False, an array of shape ``(n_mags, n_wavelengths)`` with the flux at each provided wavelength
+        (NaN where a wavelength falls outside every band's range).
+    """
+    if band_centers_only:
+        flux_df = np.zeros((len(mag_range), len(bands)))
+        for band in bands.keys():
+            for mag in mag_range:
+                #phot = Photometry()
+                #phot = phot.scale(synth_spec=synth_spec, band=band, mag=mag)
+
+                phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=mag)
+
+                # find the index of the wavelength in the photometry wavelengths that is closest to the band wavelength
+                # subtract the band wavelength from the photometry wavelengths, take the absolute value, and find the index of the minimum value
+                band_wavelength = (bands[band]["wl_center_angstroms"])
+                idx = (np.abs(phot.wavelength - band_wavelength)).argmin()
+
+                # get the flux value at that index
+                band_flux = phot.flux[idx]
+                if verbose:
+                    print(f"Band: {band}, Magnitude: {mag}, Flux value at {band} band wavelength: {band_flux}")
+                band_flux = band_flux.value * ((bands[band]["wl_center_um"]**2) / (const.c.to(u.micron/u.s).value))
+                if verbose:
+                    print(f"Band: {band}, Magnitude: {mag}, Flux value at {band} band wavelength: {band_flux}")
+
+                flux_df[np.where(mag_range == mag)[0][0], list(bands.keys()).index(band)] = band_flux
+        return flux_df
+
+    # band_centers_only is False: use each band's wavelength range and return the flux sampled at the provided set of wavelengths.
+    if wavelengths is None:
+        raise ValueError("`wavelengths` must be provided when `band_centers_only` is False.")
+
+    # Normalise the provided wavelengths to microns (for band assignment and the
+    # f_lambda -> f_nu conversion) and to angstroms (to match the spectrum grid).
+    wl_quantity = wavelengths if hasattr(wavelengths, "unit") else np.asarray(wavelengths, dtype=float) * u.micron
+    wl_um = wl_quantity.to(u.micron).value
+    wl_angstrom = wl_quantity.to(u.angstrom)
+
+    c_um_per_s = const.c.to(u.micron / u.s).value
+
+    flux_arr = np.full((len(mag_range), wl_um.size), np.nan)
+    for band in bands.keys():
+        if "wl_range_um" not in bands[band]:
+            raise KeyError(
+                f"Band '{band}' is missing the 'wl_range_um' (lo, hi) key required when band_centers_only is False."
+            )
+        lo, hi = bands[band]["wl_range_um"]
+        band_mask = (wl_um >= lo) & (wl_um <= hi)
+        if not band_mask.any():
+            continue
+
+        band_wl_idx = np.where(band_mask)[0]
+        for m, mag in enumerate(mag_range):
+            phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=mag)
+            for w in band_wl_idx:
+                # closest spectrum sample to this wavelength
+                idx = (np.abs(phot.wavelength - wl_angstrom[w])).argmin()
+                band_flux = phot.flux[idx].value * ((wl_um[w] ** 2) / c_um_per_s)
+                if verbose:
+                    print(f"Band: {band}, Magnitude: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {band_flux}")
+                flux_arr[m, w] = band_flux
+    return flux_arr
+
 def get_test_spectrum(teff=10000, logg=4.5, metallicity=-0.5, wl_lo=10828.540, wl_hi=26017.402, download=True):
     """
     Get a test spectrum from the Sonora grid with the given parameters
