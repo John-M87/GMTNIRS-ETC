@@ -613,8 +613,14 @@ def compute_etc():
         ETC_WL_RANGE_UM[0] * 1e4, ETC_WL_RANGE_UM[1] * 1e4, download,
     )
 
+    #K_dict = {"K": band_info_dict["K"]}
+
+    #print(f"Band info dict: {band_info_dict}")
+    #print(f"Band info dict K: {band_info_dict['K']}")
+    #print(f"K dict: {K_dict}")
     flux_wl = calculate_flux_for_magnitudes_array(
         synth_spec=etc_spec,
+        #bands=K_dict,
         bands=band_info_dict,
         mag_range=magnitude_array,
         wavelengths=wl_grid_um,
@@ -680,8 +686,8 @@ def compute_etc():
 # ---------------------------------------------------------------------------
 # Dashboard tabs
 # ---------------------------------------------------------------------------
-tab_spectrum, tab_signal, tab_noise, tab_snr = st.tabs(
-    ["Spectrum", "Signal", "Noise", "SNR"]
+tab_spectrum, tab_signal, tab_noise, tab_snr, tab_readme = st.tabs(
+    ["Spectrum", "Signal", "Noise", "SNR", "Readme"]
 )
 
 with tab_spectrum:
@@ -768,3 +774,14 @@ with tab_snr:
         )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
+
+with tab_readme:
+    st.markdown("""
+    ## Readme
+    This ETC (Exposure Time Calculator) allows you to simulate the expected signal, noise, and SNR for a given astronomical observation setup.
+    - **Spectrum Tab:** Displays the synthetic spectrum based on the selected model and parameters.
+    - **Signal Tab:** Shows the expected signal in electrons as a function of wavelength.
+    - **Noise Tab:** Shows the total noise, including read noise, dark current, and background noise.
+    - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.
+    - **Readme Tab:** Provides this information.
+    """)
