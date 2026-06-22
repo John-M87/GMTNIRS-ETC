@@ -91,7 +91,8 @@ def calculate_blackbody(wavelength: u.Quantity,
         The Planck function B_nu(T) at the given wavelength and telescope temperature in erg/s/cm^2/Hz/sr
     """
     # Calculate the Planck function B_nu(T) at the given wavelength and telescope temperature
-    B_nu = (2 * PLANK_CONST * (const.c.cgs / wavelength)**3) / (np.exp((PLANK_CONST * const.c.cgs) / (wavelength * const.k_B.cgs * telescope_temp) - 1))
+    # B_nu(T) = (2 h nu^3 / c^2) / (exp(h nu / k T) - 1), with nu = c / wavelength
+    B_nu = (2 * PLANK_CONST * (const.c.cgs / wavelength)**3 / const.c.cgs**2) / (np.exp((PLANK_CONST * const.c.cgs) / (wavelength * const.k_B.cgs * telescope_temp)) - 1)
     
     if verbose:
         print(f"Planck function B_nu(T) at wavelength {wavelength} and telescope temperature {telescope_temp}: {B_nu}")
@@ -127,9 +128,16 @@ def calculate_background_noise(wavelength,
 
     # Calculate the background signal S_background using the formula:
     # S_{background} = \frac{B_{\nu}(T) \times A_{tel} \times \Omega \times t \times \epsilon \times \eta \times n_{pix}}{h \times R}
+    # etendue == A_tel * Omega already, so do NOT multiply by telescope_area again.
     #S_background = (B_nu * TELESCOPE_AREA * etendue * t * emissivity * detector_total_szm * npix) / (h * R)
-    S_background = (B_nu * telescope_area * etendue * integration_time * emissivity * band_total * num_pix) / (PLANK_CONST * resolving_power)
-    
+    S_background = (B_nu * etendue * integration_time * emissivity * band_total * num_pix) / (PLANK_CONST * resolving_power)
+
+    # Reduce to a dimensionless photon/electron count. B_nu carries the wavelength in
+    # angstroms while the etendue is in cm^2, so astropy keeps mixed length units
+    # (cm^3 sr / Angstrom^3); without this conversion the raw .value is wrong by ~1e24
+    # and the solid-angle (sr -> rad^2) is not reduced either.
+    S_background = S_background.to(u.dimensionless_unscaled, equivalencies=u.dimensionless_angles())
+
     if return_squared:
         return S_background
     
