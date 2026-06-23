@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -56,21 +57,30 @@ PHOENIX_METALLICITY_POINTS = np.array(
 )
 
 # ---------------------------------------------------------------------------
-# ETC (Signal / Noise / SNR) band configuration
+# ETC (Signal / Noise / SNR) instrument configuration
 # ---------------------------------------------------------------------------
-# Band centres (um), wavelength coverage (um) and per-band properties used by the
-# exposure-time-calculator pipeline (mirrors notebooks/testfive.ipynb).
-ETC_BAND_UM = {"J": 1.23, "H": 1.63, "K": 2.20}
-ETC_BAND_RANGE_UM = {
-    "J": (1.075, 1.350),
-    "H": (1.450, 1.826),
-    "K": (1.930, 2.480),
-}
-ETC_BAND_COLORS = {"J": "#9b5de5", "H": "#4cc9f0", "K": "#43aa8b"}
-# Full wavelength span (um) over which the ETC quantities are evaluated.
-ETC_WL_RANGE_UM = (1.0, 2.6)
+# The list of instruments and their per-band / telescope parameters are read from
+# the instrumental-config registry and the per-instrument JSON files under
+# data/instrumental_configs/.
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+THROUGHPUT_DIR = DATA_DIR / "throughput_sheets"
+INSTRUMENT_CONFIG_DIR = DATA_DIR / "instrumental_configs"
+INSTRUMENT_REGISTRY_PATH = INSTRUMENT_CONFIG_DIR / "registry.json"
 
-THROUGHPUT_DIR = Path(__file__).resolve().parents[2] / "data" / "throughput_sheets"
+@st.cache_data(show_spinner=False)
+def load_instrument_registry():
+    """Return the list of instrument names declared in the registry file."""
+    with open(INSTRUMENT_REGISTRY_PATH) as fh:
+        registry = json.load(fh)
+    return list(registry.get("instruments", []))
+
+
+@st.cache_data(show_spinner=False)
+def load_instrument_config(instrument_name):
+    """Load and return the JSON parameter file for ``instrument_name``."""
+    cfg_path = INSTRUMENT_CONFIG_DIR / instrument_name / f"{instrument_name}.json"
+    with open(cfg_path) as fh:
+        return json.load(fh)
 
 # Page config
 st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
@@ -168,7 +178,7 @@ normalize = st.sidebar.checkbox("Normalize spectrum", value=False)
 st.sidebar.markdown("---")
 st.sidebar.header("ETC (Signal / Noise / SNR)")
 
-etc_instruments = [p.name for p in sorted(THROUGHPUT_DIR.glob("*")) if p.is_dir()]
+etc_instruments = load_instrument_registry()
 if not etc_instruments:
     etc_instruments = ["GMTNIRS"]
 
@@ -176,13 +186,23 @@ etc_instrument = st.sidebar.selectbox(
     "Instrument",
     options=etc_instruments,
     index=etc_instruments.index("GMTNIRS") if "GMTNIRS" in etc_instruments else 0,
-    help="Instrument throughput sheet used for the Signal / Noise / SNR tabs.",
+    help="Instrument whose JSON configuration drives the Signal / Noise / SNR tabs.",
 )
+
+try:
+    instrument_config = load_instrument_config(etc_instrument)
+except Exception as exc:
+    st.sidebar.error(f"Could not load configuration for {etc_instrument}: {exc}")
+    st.stop()
+
+instrument_bands_info = instrument_config.get("bands_info", {})
+instrument_telescope_info = instrument_config.get("telescope_info", {})
+available_bands = list(instrument_bands_info.keys())
 
 etc_bands = st.sidebar.multiselect(
     "Bands",
-    options=list(ETC_BAND_UM.keys()),
-    default=list(ETC_BAND_UM.keys()),
+    options=available_bands,
+    default=available_bands,
     help="Photometric bands included in the ETC calculation.",
 )
 
@@ -199,15 +219,23 @@ with st.sidebar.expander("Magnitude range"):
     )
 
 with st.sidebar.expander("Telescope & detector"):
-    telescope_temp = st.number_input("Telescope temperature (K)", value=275.0, step=5.0)
+    telescope_temp = st.number_input(
+        "Telescope temperature (K)",
+        value=float(instrument_telescope_info.get("telescope_temp_K", 275.0)),
+        step=5.0,
+    )
     telescope_area = st.number_input(
-        "Telescope area (cm²)", value=3.68e6, step=1e5, format="%.3e"
+        "Telescope area (cm²)",
+        value=float(instrument_telescope_info.get("telescope_area_cm2", 3.68e6)),
+        step=1e5,
+        format="%.3e",
     )
     etendue = st.number_input(
-        "Etendue A·Ω (sr·cm²)", value=4.15e-8, step=1e-9, format="%.3e"
+        "Etendue A·Ω (sr·cm²)",
+        value=float(instrument_telescope_info.get("telescope_etendue_cm2_sr", 4.15e-8)),
+        step=1e-9,
+        format="%.3e",
     )
-    resolving_power = st.number_input("Resolving power R", value=65000, step=1000)
-    emissivity = st.number_input("Emissivity", value=0.27, min_value=0.0, max_value=1.0, step=0.01)
     num_pixels = st.number_input("Number of pixels", value=5, min_value=1, step=1)
     read_noise_per_pixel = st.number_input(
         "Read noise (e⁻/pix/exposure)", value=5.0, min_value=0.0, step=0.5
@@ -473,17 +501,17 @@ fig.update_layout(
 # ETC pipeline helpers (Signal / Noise / SNR) – mirrors notebooks/testfive.ipynb
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner="Querying PSG telluric model…")
-def query_telluric_curve(bands, ranges, resolving_power):
+def query_telluric_curve(band_specs):
     """Query the PSG telluric model per band and stitch into a single curve.
 
-    Returns ``(wave_um, transmittance)`` numpy arrays, or ``(None, None)`` on failure.
+    ``band_specs`` is a tuple of ``(band, lo_um, hi_um, R)`` entries. Returns
+    ``(wave_um, transmittance)`` numpy arrays, or ``(None, None)`` on failure.
     """
     chunks = []
-    for bnd in bands:
-        lo, hi = ranges[bnd]
+    for bnd, lo, hi, R in band_specs:
         try:
             telluric = query_telluric_model(
-                range_start=lo, range_end=hi, range_unit="um", resolution=resolving_power
+                range_start=lo, range_end=hi, range_unit="um", resolution=R
             )
             wave_col = telluric.columns[0]
             total_col = "Total" if "Total" in telluric.columns else telluric.columns[1]
@@ -550,21 +578,28 @@ def compute_etc():
     if magnitude_array.size == 0:
         raise ValueError("Magnitude range is empty; check the min/max/step values.")
 
-    wl_grid_um = np.linspace(ETC_WL_RANGE_UM[0], ETC_WL_RANGE_UM[1], int(n_wl_points))
-    wl_grid_angstroms = wl_grid_um * 1e4 * u.angstrom
-
-    # Per-band properties.
+    # Per-band properties (read from the selected instrument's JSON config).
     band_info_dict = {}
     for bnd in etc_bands:
-        lo, hi = ETC_BAND_RANGE_UM[bnd]
+        bcfg = instrument_bands_info[bnd]
+        lo = float(bcfg["wl_range_lo_um"])
+        hi = float(bcfg["wl_range_hi_um"])
         band_info_dict[bnd] = {
-            "wl_center_angstroms": ETC_BAND_UM[bnd] * 1e4 * u.angstrom,
-            "wl_center_um": ETC_BAND_UM[bnd],
+            "wl_center_angstroms": float(bcfg["wl_center_angstroms"]) * u.angstrom,
+            "wl_center_um": float(bcfg["wl_center_um"]),
             "wl_range_um": (lo, hi),
-            "color": ETC_BAND_COLORS[bnd],
-            "R": int(resolving_power),
-            "emissivity": float(emissivity),
+            "color": bcfg.get("color", "#888888"),
+            "R": int(bcfg["R"]),
+            "emissivity": float(bcfg["emissivity"]),
         }
+
+    # Full wavelength span over which the ETC quantities are evaluated, derived
+    # from the selected bands' coverage.
+    etc_wl_lo_um = min(info["wl_range_um"][0] for info in band_info_dict.values())
+    etc_wl_hi_um = max(info["wl_range_um"][1] for info in band_info_dict.values())
+
+    wl_grid_um = np.linspace(etc_wl_lo_um, etc_wl_hi_um, int(n_wl_points))
+    wl_grid_angstroms = wl_grid_um * 1e4 * u.angstrom
 
     # Instrument throughput.
     csv_path = THROUGHPUT_DIR / etc_instrument / f"{etc_instrument}_Throughput.csv"
@@ -574,9 +609,11 @@ def compute_etc():
     # Optional telluric transmittance (removes the static atmosphere row to avoid double counting).
     telluric_wave_um = telluric_trans = None
     if use_telluric:
-        telluric_wave_um, telluric_trans = query_telluric_curve(
-            tuple(band_info_dict.keys()), ETC_BAND_RANGE_UM, int(resolving_power)
+        band_specs = tuple(
+            (bnd, info["wl_range_um"][0], info["wl_range_um"][1], info["R"])
+            for bnd, info in band_info_dict.items()
         )
+        telluric_wave_um, telluric_trans = query_telluric_curve(band_specs)
         if telluric_wave_um is not None:
             atm_mask = throughput_fmt["Object"] == "Atmosphere"
             throughput_fmt.loc[atm_mask, list(band_info_dict.keys())] = 1.0
@@ -588,7 +625,7 @@ def compute_etc():
     # Assign each wavelength point to the band whose range contains it.
     band_of_wl = np.full(int(n_wl_points), None, dtype=object)
     for bnd in band_info_dict:
-        lo, hi = ETC_BAND_RANGE_UM[bnd]
+        lo, hi = band_info_dict[bnd]["wl_range_um"]
         band_of_wl[(wl_grid_um >= lo) & (wl_grid_um <= hi)] = bnd
 
     def map_prop(key):
@@ -610,7 +647,7 @@ def compute_etc():
     # Synthetic spectrum spanning the full ETC wavelength range (same stellar params).
     etc_spec = load_spectrum(
         model_choice, teff, logg, metallicity,
-        ETC_WL_RANGE_UM[0] * 1e4, ETC_WL_RANGE_UM[1] * 1e4, download,
+        etc_wl_lo_um * 1e4, etc_wl_hi_um * 1e4, download,
     )
 
     #K_dict = {"K": band_info_dict["K"]}

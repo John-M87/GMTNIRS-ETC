@@ -1,6 +1,6 @@
 {
     "name": "GMTNIRS",
-    "throughput": "path/to/throughput/file",
+    "throughput": "data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv",
     "telescope_info": {
         "telescope_temp_K": 275,
         "telescope_area_cm2": 3680000,
