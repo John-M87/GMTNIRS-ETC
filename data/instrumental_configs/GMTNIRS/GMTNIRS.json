@@ -34,11 +34,20 @@
             "R": 65000,
             "emissivity": 0.27
         },
-        "L": {
+        "L1": {
             "wl_center_angstroms": 34700,
             "color": "orange",
             "wl_center_um": 3.47,
             "wl_range_lo_um": 2.900,
+            "wl_range_hi_um": 3.400,
+            "R": 80000,
+            "emissivity": 0.32
+        },
+        "L2": {
+            "wl_center_angstroms": 34700,
+            "color": "darkorange",
+            "wl_center_um": 3.47,
+            "wl_range_lo_um": 3.400,
             "wl_range_hi_um": 4.150,
             "R": 80000,
             "emissivity": 0.32

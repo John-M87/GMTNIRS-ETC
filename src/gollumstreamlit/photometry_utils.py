@@ -142,11 +142,18 @@ def calculate_flux_for_magnitudes(synth_spec: Spectrum1D,
 def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
                                   bands: dict,
                                   mag_range: np.ndarray,
+                                  anchor_band: str="K",
                                   band_centers_only: bool=False,
                                   wavelengths=None,
                                   verbose: bool=False) -> np.ndarray:
     """
     Calculate the flux values for a given spectrum over an array of magnitudes for each band and return it as a numpy array
+
+    The spectrum is anchored to a single band's magnitude (``anchor_band``): the whole
+    model SED is scaled by one factor so the anchor band matches the requested magnitude,
+    and every other band's flux then follows from the model rather than being independently
+    rescaled to the same magnitude. ``mag_range`` is therefore interpreted as a range of
+    ``anchor_band`` magnitudes.
 
     Parameters
     ----------
@@ -156,7 +163,10 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
         A dictionary containing the information for each band, including the central wavelength in angstroms and microns indexed by the band name.
         When ``band_centers_only`` is False, each band must also provide its wavelength range under the key ``"wl_range_um"`` as a ``(lo, hi)`` tuple in microns.
     mag_range : np.ndarray
-        A numpy array containing values at which to calculate the flux values for each band, in magnitudes
+        A numpy array containing values at which to calculate the flux values, interpreted as ``anchor_band`` magnitudes
+    anchor_band : str, optional
+        The single band whose magnitude the whole spectrum is scaled to (default ``"K"``).
+        Must be a band recognised by :func:`scale_spectrum_to_magnitude` (U, B, V, R, I, J, H, K/Ks).
     band_centers_only : bool, optional
         A boolean indicating whether to use only the band center wavelengths for flux calculation.
         If False, each band's wavelength range (``"wl_range_um"``) is used and the flux is sampled at the provided ``wavelengths``.
@@ -176,28 +186,28 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
         (NaN where a wavelength falls outside every band's range).
     """
     if band_centers_only:
+        # Scale the whole spectrum once to the anchor band; each band's centre flux
+        # then follows from the model SED (not from re-scaling each band to ``mag``).
+        mag_arr = np.asarray(mag_range, dtype=float)
+        mag_scale = 10.0 ** (-0.4 * mag_arr)  # (n_mags,)
+        phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=anchor_band, mag=0.0)
+
         flux_df = np.zeros((len(mag_range), len(bands)))
         for band in bands.keys():
-            for mag in mag_range:
-                #phot = Photometry()
-                #phot = phot.scale(synth_spec=synth_spec, band=band, mag=mag)
+            # find the index of the wavelength in the photometry wavelengths that is closest to the band wavelength
+            # subtract the band wavelength from the photometry wavelengths, take the absolute value, and find the index of the minimum value
+            band_wavelength = (bands[band]["wl_center_angstroms"])
+            idx = (np.abs(phot.wavelength - band_wavelength)).argmin()
 
-                phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=mag)
+            # get the flux value at that index (at the anchor magnitude = 0)
+            band_flux = phot.flux[idx]
+            band_flux = band_flux.value * ((bands[band]["wl_center_um"]**2) / (const.c.to(u.micron/u.s).value))
 
-                # find the index of the wavelength in the photometry wavelengths that is closest to the band wavelength
-                # subtract the band wavelength from the photometry wavelengths, take the absolute value, and find the index of the minimum value
-                band_wavelength = (bands[band]["wl_center_angstroms"])
-                idx = (np.abs(phot.wavelength - band_wavelength)).argmin()
-
-                # get the flux value at that index
-                band_flux = phot.flux[idx]
-                if verbose:
-                    print(f"Band: {band}, Magnitude: {mag}, Flux value at {band} band wavelength: {band_flux}")
-                band_flux = band_flux.value * ((bands[band]["wl_center_um"]**2) / (const.c.to(u.micron/u.s).value))
-                if verbose:
-                    print(f"Band: {band}, Magnitude: {mag}, Flux value at {band} band wavelength: {band_flux}")
-
-                flux_df[np.where(mag_range == mag)[0][0], list(bands.keys()).index(band)] = band_flux
+            col = list(bands.keys()).index(band)
+            flux_df[:, col] = mag_scale * band_flux
+            if verbose:
+                for m, mag in enumerate(mag_arr):
+                    print(f"Band: {band}, {anchor_band}-mag: {mag}, Flux value at {band} band wavelength: {flux_df[m, col]}")
         return flux_df
 
     # band_centers_only is False: use each band's wavelength range and return the flux sampled at the provided set of wavelengths.
@@ -213,10 +223,18 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
     c_um_per_s = const.c.to(u.micron / u.s).value
 
     # A magnitude only rescales the spectrum by a constant factor (10 ** (-0.4 * mag)),
-    # so each band is scaled once (at mag = 0) and the per-magnitude factors are
-    # applied by broadcasting.
+    # so the spectrum is scaled once (to the anchor band at mag = 0) and the per-magnitude
+    # factors are applied by broadcasting.
     mag_range = np.asarray(mag_range, dtype=float)
     mag_scale = 10.0 ** (-0.4 * mag_range)  # (n_mags,)
+
+    # Anchor the entire spectrum to a single band's magnitude. The whole model SED is
+    # scaled by one factor (so the anchor band matches the requested magnitude); every
+    # other band's flux then follows from the model rather than being independently
+    # rescaled to the same magnitude.
+    phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=anchor_band, mag=0.0)
+    spec_wl = phot.wavelength.to(u.angstrom).value
+    spec_flux = phot.flux.value
 
     flux_arr = np.full((len(mag_range), wl_um.size), np.nan)
     for band in bands.keys():
@@ -231,18 +249,13 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
 
         band_wl_idx = np.where(band_mask)[0]
 
-        # Scale the spectrum a single time; every magnitude is a constant rescaling.
-        phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=0.0)
-        spec_wl = phot.wavelength.to(u.angstrom).value
-        spec_flux = phot.flux.value
-
         # Closest spectrum sample for every band wavelength at once. The spectrum grid
         # is monotonically increasing, so a binary search replaces the per-wavelength argmin.
         target_wl = wl_angstrom.value[band_wl_idx]
         idx = np.clip(np.searchsorted(spec_wl, target_wl), 1, spec_wl.size - 1)
         idx -= (np.abs(target_wl - spec_wl[idx - 1]) < np.abs(target_wl - spec_wl[idx])).astype(int)
 
-        # Flux at mag = 0, with the f_lambda -> f_nu conversion applied per wavelength.
+        # Flux at the anchor mag = 0, with the f_lambda -> f_nu conversion applied per wavelength.
         base_flux = spec_flux[idx] * ((wl_um[band_wl_idx] ** 2) / c_um_per_s)  # (n_band_wl,)
 
         # (n_mags, 1) * (1, n_band_wl) -> (n_mags, n_band_wl)
@@ -251,7 +264,7 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
         if verbose:
             for m, mag in enumerate(mag_range):
                 for j, w in enumerate(band_wl_idx):
-                    print(f"Band: {band}, Magnitude: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {flux_arr[m, w]}")
+                    print(f"Band: {band}, {anchor_band}-mag: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {flux_arr[m, w]}")
     return flux_arr
 
 def get_test_spectrum(teff=10000, logg=4.5, metallicity=-0.5, wl_lo=10828.540, wl_hi=26017.402, download=True):

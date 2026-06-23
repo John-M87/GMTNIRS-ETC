@@ -206,9 +206,22 @@ etc_bands = st.sidebar.multiselect(
     help="Photometric bands included in the ETC calculation.",
 )
 
+# The user supplies a magnitude in a single reference band; the whole spectrum is scaled to that band and the other bands follow from the model SED.
+anchor_options = available_bands
+etc_anchor_band = st.sidebar.selectbox(
+    "Magnitude reference band",
+    options=anchor_options,
+    index=anchor_options.index("K") if "K" in anchor_options else 0,
+    help=(
+        "The single band whose magnitude you provide. The whole spectrum is scaled so "
+        "this band matches the magnitude, and the flux in every other band follows from "
+        "the model SED."
+    ),
+)
+
 with st.sidebar.expander("Magnitude range"):
-    mag_min = st.number_input("Min magnitude", value=14.0, step=0.25)
-    mag_max = st.number_input("Max magnitude", value=14.0, step=0.25)
+    mag_min = st.number_input(f"Min {etc_anchor_band}-band magnitude", value=14.0, step=0.25)
+    mag_max = st.number_input(f"Max {etc_anchor_band}-band magnitude", value=14.0, step=0.25)
     mag_step = st.number_input("Magnitude step", value=1.0, min_value=0.1, step=0.1)
     mag_skip = st.number_input(
         "Plot every Nth magnitude",
@@ -533,7 +546,7 @@ def query_telluric_curve(band_specs):
     order = np.argsort(wave)
     return wave[order], trans[order]
 
-def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_info_dict, ylabel, title):
+def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_info_dict, ylabel, title, mag_label="mag"):
     """Build a notebook-style plotly figure of an ETC quantity vs wavelength."""
     etc_fig = go.Figure()
     for mag in mags_to_plot:
@@ -543,7 +556,7 @@ def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_inf
                 x=wl_grid_um,
                 y=values[i],
                 mode="lines",
-                name=f"mag = {magnitude_array[i]:.1f}",
+                name=f"{mag_label} = {magnitude_array[i]:.1f}",
                 hovertemplate="λ = %{x:.4f} μm<br>" + ylabel + " = %{y:.4g}<extra></extra>",
             )
         )
@@ -650,16 +663,11 @@ def compute_etc():
         etc_wl_lo_um * 1e4, etc_wl_hi_um * 1e4, download,
     )
 
-    #K_dict = {"K": band_info_dict["K"]}
-
-    #print(f"Band info dict: {band_info_dict}")
-    #print(f"Band info dict K: {band_info_dict['K']}")
-    #print(f"K dict: {K_dict}")
     flux_wl = calculate_flux_for_magnitudes_array(
         synth_spec=etc_spec,
-        #bands=K_dict,
         bands=band_info_dict,
         mag_range=magnitude_array,
+        anchor_band=etc_anchor_band,
         wavelengths=wl_grid_um,
     )
 
@@ -718,6 +726,7 @@ def compute_etc():
         "noise": total_noise_wl,
         "snr": snr_wl,
         "telluric_applied": telluric_wave_um is not None,
+        "anchor_band": etc_anchor_band,
     }
 
 # ---------------------------------------------------------------------------
@@ -773,6 +782,7 @@ with tab_signal:
                 etc_result["magnitude_array"], etc_result["mags_to_plot"],
                 etc_result["band_info_dict"], "Signal (e⁻)",
                 f"Signal vs Wavelength  |  {etc_title_suffix}",
+                mag_label=f"{etc_result['anchor_band']}-mag",
             ),
             width='stretch',
             key="signal_chart",
@@ -790,6 +800,7 @@ with tab_noise:
                 etc_result["magnitude_array"], etc_result["mags_to_plot"],
                 etc_result["band_info_dict"], "Noise (e⁻)",
                 f"Noise vs Wavelength  |  {etc_title_suffix}",
+                mag_label=f"{etc_result['anchor_band']}-mag",
             ),
             width='stretch',
             key="noise_chart",
@@ -805,6 +816,7 @@ with tab_snr:
                 etc_result["magnitude_array"], etc_result["mags_to_plot"],
                 etc_result["band_info_dict"], "SNR",
                 f"SNR vs Wavelength  |  {etc_title_suffix}",
+                mag_label=f"{etc_result['anchor_band']}-mag",
             ),
             width='stretch',
             key="snr_chart",
