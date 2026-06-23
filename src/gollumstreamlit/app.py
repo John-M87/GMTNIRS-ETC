@@ -423,7 +423,7 @@ def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download)
         metallicity=float(metallicity),
         wl_lo=wl_lo,
         wl_hi=wl_hi,
-        download=download,
+        #download=download,
     )
 
 if wl_lo >= wl_hi:
