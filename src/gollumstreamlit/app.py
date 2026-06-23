@@ -87,7 +87,7 @@ st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
 #st.title("Gollum Spectrum Explorer")
 
 # ---------------------------------------------------------------------------
-# Sidebar – model selection
+# Sidebar - model selection
 # ---------------------------------------------------------------------------
 st.sidebar.header("Stellar Model")
 
@@ -104,7 +104,7 @@ download = st.sidebar.checkbox(
 )
 
 # ---------------------------------------------------------------------------
-# Sidebar – model parameters
+# Sidebar - model parameters
 # ---------------------------------------------------------------------------
 #st.sidebar.markdown("---")
 st.sidebar.subheader("Model Parameters")
@@ -173,7 +173,7 @@ wl_hi = st.sidebar.number_input(
 normalize = st.sidebar.checkbox("Normalize spectrum", value=False)
 
 # ---------------------------------------------------------------------------
-# Sidebar – ETC (Signal / Noise / SNR)
+# Sidebar - ETC (Signal / Noise / SNR)
 # ---------------------------------------------------------------------------
 st.sidebar.markdown("---")
 st.sidebar.header("ETC (Signal / Noise / SNR)")
@@ -332,7 +332,7 @@ with st.sidebar.expander("PSG telluric parameters"):
     )
 
 # ---------------------------------------------------------------------------
-# Sidebar – post-processing
+# Sidebar - post-processing
 # ---------------------------------------------------------------------------
 st.sidebar.markdown("---")
 st.sidebar.subheader("Post-Processing")
@@ -383,7 +383,7 @@ norm_scalar = st.sidebar.number_input(
 )
 
 # ---------------------------------------------------------------------------
-# Sidebar – data & photometry
+# Sidebar - data & photometry
 # ---------------------------------------------------------------------------
 st.sidebar.markdown("---")
 st.sidebar.subheader("Data & Photometry")
@@ -568,7 +568,7 @@ fig.update_layout(
 )
 
 # ---------------------------------------------------------------------------
-# ETC pipeline helpers (Signal / Noise / SNR) – mirrors notebooks/testfive.ipynb
+# ETC pipeline helpers (Signal / Noise / SNR) - mirrors notebooks/testfive.ipynb
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner="Querying PSG telluric model…")
 def query_telluric_curve(band_specs, psg_params):
@@ -643,6 +643,59 @@ def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_inf
         legend=dict(orientation="h", y=-0.18),
     )
     return etc_fig
+
+def build_noise_components_figure(wl_grid_um, total_noise, components, band_info_dict, title):
+    """Plot total noise and each individual noise component vs wavelength (one magnitude)."""
+    noise_fig = go.Figure()
+    noise_fig.add_trace(
+        go.Scatter(
+            x=wl_grid_um,
+            y=total_noise,
+            mode="lines",
+            name="Total",
+            line=dict(color="#ffffff", width=2.5),
+            hovertemplate="λ = %{x:.4f} μm<br>Total = %{y:.4g} e⁻<extra></extra>",
+        )
+    )
+
+    component_colors = {
+        "Shot": "#f94144",
+        "Background": "#f9c74f",
+        "Read": "#90be6d",
+        "Dark current": "#577590",
+    }
+    for name, values in components.items():
+        noise_fig.add_trace(
+            go.Scatter(
+                x=wl_grid_um,
+                y=values,
+                mode="lines",
+                name=name,
+                line=dict(color=component_colors.get(name), width=1.5),
+                hovertemplate="λ = %{x:.4f} μm<br>" + name + " = %{y:.4g} e⁻<extra></extra>",
+            )
+        )
+
+    # Shade each band's wavelength range and label it.
+    for bnd, info in band_info_dict.items():
+        lo, hi = info["wl_range_um"]
+        noise_fig.add_vrect(
+            x0=lo, x1=hi,
+            fillcolor=info["color"], opacity=0.12, line_width=0,
+            annotation_text=bnd, annotation_position="top",
+            annotation=dict(font=dict(color=info["color"], size=14)),
+        )
+
+    noise_fig.update_layout(
+        title=dict(text=title, font=dict(size=16)),
+        xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title="Noise (e⁻)", type="log", showgrid=True, gridcolor="#2e2e2e"),
+        template="plotly_dark",
+        hovermode="x unified",
+        height=560,
+        legend=dict(orientation="h", y=-0.18),
+    )
+    return noise_fig
 
 def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title, mag_label="mag"):
     """Plot SNR as a function of magnitude, one curve per band (mirrors testfour.ipynb)."""
@@ -806,12 +859,26 @@ def compute_etc():
         telescope_area=telescope_area * u.cm ** 2,
     )
 
-    total_noise_wl = np.sqrt(
-        calculate_shot_noise(signal_wl).value
-        + background_noise_wl.value
-        + read_noise
-        + dark_current_noise.value
-    )
+    # Individual noise variances (e^-2). The helpers return squared noise, so the
+    # total noise is the quadrature sum (sqrt of the sum of these variances).
+    shot_var = np.asarray(calculate_shot_noise(signal_wl).value, dtype=float)
+    background_var = np.asarray(background_noise_wl.value, dtype=float)
+    read_var = float(read_noise)
+    dark_var = float(dark_current_noise.value)
+
+    total_noise_wl = np.sqrt(shot_var + background_var + read_var + dark_var)
+
+    # Each noise component (e^-), broadcast to (n_mags, n_wl) so it can be plotted
+    # per magnitude alongside the total noise in the Noise tab. Only shot noise is
+    # magnitude-dependent; the others are constant across magnitude.
+    n_mags = magnitude_array.size
+    n_wl = int(n_wl_points)
+    noise_components = {
+        "Shot": np.sqrt(np.broadcast_to(shot_var, (n_mags, n_wl))),
+        "Background": np.sqrt(np.broadcast_to(background_var, (n_mags, n_wl))),
+        "Read": np.sqrt(np.broadcast_to(read_var, (n_mags, n_wl))),
+        "Dark current": np.sqrt(np.broadcast_to(dark_var, (n_mags, n_wl))),
+    }
 
     snr_wl = calculate_SNR(signal_vals, total_noise_wl)
 
@@ -834,6 +901,7 @@ def compute_etc():
         "band_info_dict": band_info_dict,
         "signal": signal_vals,
         "noise": total_noise_wl,
+        "noise_components": noise_components,
         "snr": snr_wl,
         "snr_per_band": snr_per_band,
         "telluric_applied": telluric_wave_um is not None,
@@ -905,17 +973,50 @@ with tab_signal:
 
 with tab_noise:
     if etc_result is not None:
-        st.plotly_chart(
-            build_etc_figure(
-                etc_result["wl_grid_um"], etc_result["noise"],
-                etc_result["magnitude_array"], etc_result["mags_to_plot"],
-                etc_result["band_info_dict"], "Noise (e⁻)",
-                f"Noise vs Wavelength  |  {etc_title_suffix}",
-                mag_label=f"{etc_result['anchor_band']}-mag",
-            ),
-            width='stretch',
-            key="noise_chart",
+        show_noise_components = st.checkbox(
+            "Show individual noise components",
+            value=False,
+            key="noise_components_toggle",
+            help="Overlay shot, background, read, and dark-current noise alongside the total noise for a single magnitude.",
         )
+        if show_noise_components:
+            mag_array = etc_result["magnitude_array"]
+            noise_mag_label = f"{etc_result['anchor_band']}-mag"
+            sel_mag = st.selectbox(
+                "Magnitude for component breakdown",
+                options=list(mag_array),
+                index=0,
+                format_func=lambda m: f"{m:.2f}",
+                key="noise_components_mag",
+                help="Shot noise depends on magnitude; read, dark-current, and background noise do not.",
+            )
+            mag_idx = int(np.argmin(np.abs(mag_array - sel_mag)))
+            st.plotly_chart(
+                build_noise_components_figure(
+                    etc_result["wl_grid_um"],
+                    etc_result["noise"][mag_idx],
+                    {
+                        name: arr[mag_idx]
+                        for name, arr in etc_result["noise_components"].items()
+                    },
+                    etc_result["band_info_dict"],
+                    f"Noise components @ {noise_mag_label} = {mag_array[mag_idx]:.2f}  |  {etc_title_suffix}",
+                ),
+                width='stretch',
+                key="noise_components_chart",
+            )
+        else:
+            st.plotly_chart(
+                build_etc_figure(
+                    etc_result["wl_grid_um"], etc_result["noise"],
+                    etc_result["magnitude_array"], etc_result["mags_to_plot"],
+                    etc_result["band_info_dict"], "Noise (e⁻)",
+                    f"Noise vs Wavelength  |  {etc_title_suffix}",
+                    mag_label=f"{etc_result['anchor_band']}-mag",
+                ),
+                width='stretch',
+                key="noise_chart",
+            )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
