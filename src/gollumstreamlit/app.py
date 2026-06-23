@@ -582,6 +582,35 @@ def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_inf
     )
     return etc_fig
 
+def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title, mag_label="mag"):
+    """Plot SNR as a function of magnitude, one curve per band (mirrors testfour.ipynb)."""
+    snr_mag_fig = go.Figure()
+    for bnd, info in band_info_dict.items():
+        if bnd not in snr_per_band:
+            continue
+        snr_mag_fig.add_trace(
+            go.Scatter(
+                x=magnitude_array,
+                y=snr_per_band[bnd],
+                mode="lines+markers",
+                name=bnd,
+                line=dict(color=info["color"], width=2),
+                marker=dict(size=5),
+                hovertemplate=mag_label + " = %{x:.2f}<br>SNR = %{y:.4g}<extra>" + bnd + "</extra>",
+            )
+        )
+
+    snr_mag_fig.update_layout(
+        title=dict(text=title, font=dict(size=16)),
+        xaxis=dict(title=mag_label, showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title="SNR", type="log", showgrid=True, gridcolor="#2e2e2e"),
+        template="plotly_dark",
+        hovermode="x unified",
+        height=560,
+        legend=dict(orientation="h", y=-0.18),
+    )
+    return snr_mag_fig
+
 def compute_etc():
     """Run the full ETC pipeline and return a dict of arrays for plotting."""
     if not etc_bands:
@@ -715,6 +744,16 @@ def compute_etc():
 
     snr_wl = calculate_SNR(signal_vals, total_noise_wl)
 
+    # Per-band SNR vs magnitude: aggregate the per-wavelength SNR within each band's
+    # wavelength range (mirrors the SNR-vs-magnitude curves in testfour.ipynb).
+    snr_per_band = {}
+    for bnd in band_info_dict:
+        mask = band_of_wl == bnd
+        if mask.any():
+            snr_per_band[bnd] = np.nanmedian(snr_wl[:, mask], axis=1)
+        else:
+            snr_per_band[bnd] = np.full(magnitude_array.shape, np.nan)
+
     mags_to_plot = magnitude_array[:: max(int(mag_skip), 1)]
 
     return {
@@ -725,6 +764,7 @@ def compute_etc():
         "signal": signal_vals,
         "noise": total_noise_wl,
         "snr": snr_wl,
+        "snr_per_band": snr_per_band,
         "telluric_applied": telluric_wave_um is not None,
         "anchor_band": etc_anchor_band,
     }
@@ -732,8 +772,8 @@ def compute_etc():
 # ---------------------------------------------------------------------------
 # Dashboard tabs
 # ---------------------------------------------------------------------------
-tab_spectrum, tab_signal, tab_noise, tab_snr, tab_readme = st.tabs(
-    ["Spectrum", "Signal", "Noise", "SNR", "Readme"]
+tab_spectrum, tab_signal, tab_noise, tab_snr, tab_snr_mag, tab_readme = st.tabs(
+    ["Spectrum", "Signal", "Noise", "SNR", "SNR vs Mag", "Readme"]
 )
 
 with tab_spectrum:
@@ -824,6 +864,24 @@ with tab_snr:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
+with tab_snr_mag:
+    if etc_result is not None:
+        st.plotly_chart(
+            build_snr_vs_mag_figure(
+                etc_result["magnitude_array"], etc_result["snr_per_band"],
+                etc_result["band_info_dict"],
+                f"SNR vs Magnitude  |  {etc_title_suffix}",
+                mag_label=f"{etc_result['anchor_band']}-mag",
+            ),
+            width='stretch',
+            key="snr_mag_chart",
+        )
+        st.caption(
+            "Per-band SNR is the median of the per-wavelength SNR within each band's range."
+        )
+    else:
+        st.error(f"Could not compute ETC quantities: {etc_error}")
+
 with tab_readme:
     st.markdown("""
     ## Readme
@@ -832,5 +890,6 @@ with tab_readme:
     - **Signal Tab:** Shows the expected signal in electrons as a function of wavelength.
     - **Noise Tab:** Shows the total noise, including read noise, dark current, and background noise.
     - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.
+    - **SNR vs Mag Tab:** Displays the per-band signal-to-noise ratio as a function of magnitude.
     - **Readme Tab:** Provides this information.
     """)
