@@ -36,7 +36,7 @@
         },
         "L1": {
             "wl_center_angstroms": 34700,
-            "color": "orange",
+            "color": "#F59C27",
             "wl_center_um": 3.47,
             "wl_range_lo_um": 2.900,
             "wl_range_hi_um": 3.400,
@@ -45,7 +45,7 @@
         },
         "L2": {
             "wl_center_angstroms": 34700,
-            "color": "darkorange",
+            "color": "#CC7204",
             "wl_center_um": 3.47,
             "wl_range_lo_um": 3.400,
             "wl_range_hi_um": 4.150,
@@ -54,7 +54,7 @@
         },
         "M": {
             "wl_center_angstroms": 48900,
-            "color": "yellow",
+            "color": "#32ADAD",
             "wl_center_um": 4.89,
             "wl_range_lo_um": 4.600,
             "wl_range_hi_um": 5.400,
