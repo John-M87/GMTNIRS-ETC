@@ -264,14 +264,71 @@ with st.sidebar.expander("Exposure"):
         help="Total on-sky time; the number of exposures is total / exposure time.",
     )
 
-with st.sidebar.expander("Wavelength grid & telluric"):
+with st.sidebar.expander("Wavelength grid"):
     n_wl_points = st.number_input(
         "Wavelength grid points", value=4000, min_value=500, max_value=40000, step=500
     )
+
+with st.sidebar.expander("PSG telluric parameters"):
     use_telluric = st.checkbox(
         "Apply PSG telluric model",
         value=False,
         help="Query the Planetary Spectrum Generator for atmospheric transmittance (requires network access; may be slow).",
+    )
+    st.caption(
+        "Atmospheric model parameters sent to the Planetary Spectrum Generator "
+        "when 'Apply PSG telluric model' is enabled."
+    )
+    psg_observatory_altitude = st.number_input(
+        "Observatory altitude (km)",
+        value=2.514,
+        min_value=0.0,
+        max_value=10.0,
+        step=0.01,
+        format="%.2f",
+        help="Altitude of the observatory above sea level (GEOMETRY-OBS-ALTITUDE).",
+    )
+    psg_zenith_angle = st.number_input(
+        "Zenith angle (deg)",
+        value=35.0,
+        min_value=0.0,
+        max_value=85.0,
+        step=1.0,
+        format="%.1f",
+        help="Observation zenith angle. Airmass ≈ sec(zenith angle); 0° = airmass 1.",
+    )
+    st.caption(f"Airmass ≈ {1.0 / np.cos(np.radians(psg_zenith_angle)):.3f}")
+    psg_water_scale = st.number_input(
+        "Water-vapor scale",
+        value=1.0,
+        min_value=0.0,
+        max_value=10.0,
+        step=0.05,
+        format="%.2f",
+        help="Multiplicative factor applied to the H₂O abundance (precipitable water vapor).",
+    )
+    psg_surface_temperature = st.number_input(
+        "Surface temperature (K)",
+        value=275.0,
+        min_value=150.0,
+        max_value=350.0,
+        step=1.0,
+        format="%.1f",
+        help="Surface temperature of the atmospheric model (SURFACE-TEMPERATURE).",
+    )
+    psg_override_pressure = st.checkbox(
+        "Override surface pressure",
+        value=False,
+        help="Enable to override the template's surface pressure; otherwise the template value is kept.",
+    )
+    psg_surface_pressure = st.number_input(
+        "Surface pressure (mbar)",
+        value=1013.25,
+        min_value=0.0,
+        step=10.0,
+        format="%.2f",
+        disabled=not psg_override_pressure,
+        help="Surface pressure in millibar (ATMOSPHERE-PRESSURE). Only used when override is enabled.",
     )
 
 # ---------------------------------------------------------------------------
@@ -514,17 +571,22 @@ fig.update_layout(
 # ETC pipeline helpers (Signal / Noise / SNR) – mirrors notebooks/testfive.ipynb
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner="Querying PSG telluric model…")
-def query_telluric_curve(band_specs):
+def query_telluric_curve(band_specs, psg_params):
     """Query the PSG telluric model per band and stitch into a single curve.
 
-    ``band_specs`` is a tuple of ``(band, lo_um, hi_um, R)`` entries. Returns
-    ``(wave_um, transmittance)`` numpy arrays, or ``(None, None)`` on failure.
+    ``band_specs`` is a tuple of ``(band, lo_um, hi_um, R)`` entries.
+    ``psg_params`` is a tuple of ``(keyword, value)`` pairs forwarded to
+    :func:`query_telluric_model` (e.g. observatory altitude, zenith angle,
+    water-vapor scale). Returns ``(wave_um, transmittance)`` numpy arrays, or
+    ``(None, None)`` on failure.
     """
+    extra_kwargs = dict(psg_params)
     chunks = []
     for bnd, lo, hi, R in band_specs:
         try:
             telluric = query_telluric_model(
-                range_start=lo, range_end=hi, range_unit="um", resolution=R
+                range_start=lo, range_end=hi, range_unit="um", resolution=R,
+                **extra_kwargs,
             )
             wave_col = telluric.columns[0]
             total_col = "Total" if "Total" in telluric.columns else telluric.columns[1]
@@ -655,7 +717,16 @@ def compute_etc():
             (bnd, info["wl_range_um"][0], info["wl_range_um"][1], info["R"])
             for bnd, info in band_info_dict.items()
         )
-        telluric_wave_um, telluric_trans = query_telluric_curve(band_specs)
+        psg_params = (
+            ("observatory_altitude", float(psg_observatory_altitude)),
+            ("altitude_unit", "km"),
+            ("zenith_angle", float(psg_zenith_angle)),
+            ("water_scale", float(psg_water_scale)),
+            ("surface_temperature", float(psg_surface_temperature)),
+        )
+        if psg_override_pressure:
+            psg_params = psg_params + (("surface_pressure", float(psg_surface_pressure)),)
+        telluric_wave_um, telluric_trans = query_telluric_curve(band_specs, psg_params)
         if telluric_wave_um is not None:
             atm_mask = throughput_fmt["Object"] == "Atmosphere"
             throughput_fmt.loc[atm_mask, list(band_info_dict.keys())] = 1.0
