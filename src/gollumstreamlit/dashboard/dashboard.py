@@ -76,27 +76,32 @@ st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
 #st.title("Gollum Spectrum Explorer")
 
 # ---------------------------------------------------------------------------
-# Sidebar - model selection
+# Main controls - models container (left) and ETC container (right), laid out
+# in two columns above the tabs.
 # ---------------------------------------------------------------------------
-st.sidebar.header("Stellar Model")
+_controls_left, _controls_right = st.columns(2)
 
-model_choice = st.sidebar.selectbox(
+model_box = _controls_left.container(border=True)
+model_box.subheader("Spectral Model")
+_model_cols = model_box.columns([3, 1])
+
+model_choice = _model_cols[0].selectbox(
     "Model grid",
     options=["PHOENIX", "Sonora-Bobcat 2021"],
     index=0,
     help="Choose which synthetic spectral grid to load.",
 )
-download = st.sidebar.checkbox(
+download = _model_cols[1].checkbox(
     "Download from FTP",
     value=True,
     help="Fetch models from the server instead of a local path.",
 )
 
 # ---------------------------------------------------------------------------
-# Sidebar - model parameters
+# Main controls - model parameters (same container as the model selection)
 # ---------------------------------------------------------------------------
-#st.sidebar.markdown("---")
-st.sidebar.subheader("Model Parameters")
+params_box = model_box
+#params_box.subheader("Model Parameters")
 
 if model_choice == "PHOENIX":
     teff_points = PHOENIX_TEFF_POINTS
@@ -119,30 +124,31 @@ def _closest_index(points, value):
     """Index of the grid point closest to ``value`` (for default selection)."""
     return int(np.argmin(np.abs(np.asarray(points, dtype=float) - value)))
 
-teff = st.sidebar.selectbox(
+_param_cols = params_box.columns(3)
+
+teff = _param_cols[0].selectbox(
     "Teff (K) - Effective Temperature",
     options=list(teff_points),
     index=_closest_index(teff_points, default_teff),
     help="Effective temperature. Must be a point on the selected model grid.",
 )
 
-logg = st.sidebar.selectbox(
+logg = _param_cols[1].selectbox(
     "log g - Surface Gravity",
     options=list(logg_points),
     index=_closest_index(logg_points, default_logg),
     help="Surface gravity. Must be a point on the selected model grid.",
 )
 
-metallicity = st.sidebar.selectbox(
+metallicity = _param_cols[2].selectbox(
     "Metallicity [M/H]",
     options=list(metallicity_points),
     index=_closest_index(metallicity_points, default_metallicity),
     help="Metallicity. Must be a point on the selected model grid.",
 )
 
-#st.sidebar.markdown("---")
-#st.sidebar.subheader("Wavelength Range (Angstrom)")
-wl_lo = st.sidebar.number_input(
+_wl_cols = params_box.columns([2, 2, 1])
+wl_lo = _wl_cols[0].number_input(
     "Min wavelength (Angstrom)",
     value=default_wl_lo,
     min_value=0.1,
@@ -150,7 +156,7 @@ wl_lo = st.sidebar.number_input(
     step=0.1,
     format="%.2f",
 )
-wl_hi = st.sidebar.number_input(
+wl_hi = _wl_cols[1].number_input(
     "Max wavelength (Angstrom)",
     value=default_wl_hi,
     min_value=0.2,
@@ -159,19 +165,20 @@ wl_hi = st.sidebar.number_input(
     format="%.2f",
 )
 
-normalize = st.sidebar.checkbox("Normalize spectrum", value=False)
+normalize = _wl_cols[2].checkbox("Normalize spectrum", value=False)
 
 # ---------------------------------------------------------------------------
-# Sidebar - ETC (Signal / Noise / SNR)
+# Main controls - ETC (Signal / Noise / SNR)
 # ---------------------------------------------------------------------------
-st.sidebar.markdown("---")
-st.sidebar.header("ETC (Signal / Noise / SNR)")
+etc_box = _controls_right.container(border=True)
+etc_box.subheader("ETC (Signal / Noise / SNR)")
 
 etc_instruments = load_instrument_registry()
 if not etc_instruments:
     etc_instruments = ["GMTNIRS"]
 
-etc_instrument = st.sidebar.selectbox(
+_etc_cols = etc_box.columns(3)
+etc_instrument = _etc_cols[0].selectbox(
     "Instrument",
     options=etc_instruments,
     index=etc_instruments.index("GMTNIRS") if "GMTNIRS" in etc_instruments else 0,
@@ -181,14 +188,14 @@ etc_instrument = st.sidebar.selectbox(
 try:
     instrument_config = load_instrument_config(etc_instrument)
 except Exception as exc:
-    st.sidebar.error(f"Could not load configuration for {etc_instrument}: {exc}")
+    etc_box.error(f"Could not load configuration for {etc_instrument}: {exc}")
     st.stop()
 
 instrument_bands_info = instrument_config.get("bands_info", {})
 instrument_telescope_info = instrument_config.get("telescope_info", {})
 available_bands = list(instrument_bands_info.keys())
 
-etc_bands = st.sidebar.multiselect(
+etc_bands = _etc_cols[1].multiselect(
     "Bands",
     options=available_bands,
     default=available_bands,
@@ -197,7 +204,7 @@ etc_bands = st.sidebar.multiselect(
 
 # The user supplies a magnitude in a single reference band; the whole spectrum is scaled to that band and the other bands follow from the model SED.
 anchor_options = available_bands
-etc_anchor_band = st.sidebar.selectbox(
+etc_anchor_band = _etc_cols[2].selectbox(
     "Magnitude reference band",
     options=anchor_options,
     index=anchor_options.index("K") if "K" in anchor_options else 0,
@@ -208,7 +215,8 @@ etc_anchor_band = st.sidebar.selectbox(
     ),
 )
 
-with st.sidebar.expander("Magnitude range"):
+_etc_expander_cols = etc_box.columns(2)
+with _etc_expander_cols[0].expander("Magnitude range"):
     mag_min = st.number_input(f"Min {etc_anchor_band}-band magnitude", value=14.0, step=0.25)
     mag_max = st.number_input(f"Max {etc_anchor_band}-band magnitude", value=14.0, step=0.25)
     mag_step = st.number_input("Magnitude step", value=1.0, min_value=0.1, step=0.1)
@@ -220,7 +228,7 @@ with st.sidebar.expander("Magnitude range"):
         help="Down-sample the magnitude array when drawing curves (matches the notebook's SKIP_NUM).",
     )
 
-with st.sidebar.expander("Telescope & detector"):
+with _etc_expander_cols[1].expander("Telescope & detector"):
     telescope_temp = st.number_input(
         "Telescope temperature (K)",
         value=float(instrument_telescope_info.get("telescope_temp_K", 275.0)),
@@ -246,19 +254,20 @@ with st.sidebar.expander("Telescope & detector"):
         "Dark current (e⁻/s)", value=0.02, min_value=0.0, step=0.01, format="%.3f"
     )
 
-with st.sidebar.expander("Exposure"):
+_etc_expander_cols2 = etc_box.columns(2)
+with _etc_expander_cols2[0].expander("Exposure"):
     exposure_time = st.number_input("Exposure time (s)", value=300.0, min_value=1.0, step=10.0)
     total_time = st.number_input(
         "Total integration time (s)", value=3600.0, min_value=1.0, step=60.0,
         help="Total on-sky time; the number of exposures is total / exposure time.",
     )
 
-with st.sidebar.expander("Wavelength grid"):
+with _etc_expander_cols2[1].expander("Wavelength grid"):
     n_wl_points = st.number_input(
         "Wavelength grid points", value=4000, min_value=500, max_value=40000, step=500
     )
 
-with st.sidebar.expander("PSG telluric parameters"):
+with etc_box.expander("PSG telluric parameters"):
     use_telluric = st.checkbox(
         "Apply PSG telluric model",
         value=False,
@@ -321,12 +330,11 @@ with st.sidebar.expander("PSG telluric parameters"):
     )
 
 # ---------------------------------------------------------------------------
-# Sidebar - post-processing
+# Main controls - post-processing (collapsible inside the models container)
 # ---------------------------------------------------------------------------
-st.sidebar.markdown("---")
-st.sidebar.subheader("Post-Processing")
+postproc_box = model_box.expander("Post-Processing")
 
-vsini = st.sidebar.number_input(
+vsini = postproc_box.number_input(
     "v sin i (km/s) - Rotational Broadening",
     min_value=0.0,
     max_value=200.0,
@@ -335,7 +343,7 @@ vsini = st.sidebar.number_input(
     help="Rotationally broaden the spectrum. Set to 0 to skip.",
 )
 
-u1 = st.sidebar.number_input(
+u1 = postproc_box.number_input(
     "Limb-darkening u₁",
     min_value=0.0,
     max_value=1.0,
@@ -344,7 +352,7 @@ u1 = st.sidebar.number_input(
     help="Linear limb-darkening coefficient for rotational broadening kernel.",
 )
 
-u2 = st.sidebar.number_input(
+u2 = postproc_box.number_input(
     "Limb-darkening u₂",
     min_value=0.0,
     max_value=1.0,
@@ -353,7 +361,7 @@ u2 = st.sidebar.number_input(
     help="Quadratic limb-darkening coefficient for rotational broadening kernel.",
 )
 
-rv = st.sidebar.number_input(
+rv = postproc_box.number_input(
     "Radial Velocity (km/s)",
     min_value=-500.0,
     max_value=500.0,
@@ -362,7 +370,7 @@ rv = st.sidebar.number_input(
     help="Doppler-shift the spectrum by this radial velocity.",
 )
 
-norm_scalar = st.sidebar.number_input(
+norm_scalar = postproc_box.number_input(
     "Normalization scalar",
     min_value=0.0,
     value=1.0,
@@ -720,10 +728,6 @@ with tab_spectrum:
     col7.metric("λ min", f"{wl_lo:.1f} Å")
     col8.metric("λ max", f"{wl_hi:.1f} Å")
     col9.metric("Scalar", f"{norm_scalar:.4f}")
-
-    #col10, col11 = st.columns(2)
-    #col10.metric("Band", band)
-    #col11.metric("Band mag", f"{band_mag:.1f}")
 
     # Raw data table (expandable)
     with st.expander("View spectrum data table"):
