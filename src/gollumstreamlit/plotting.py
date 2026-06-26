@@ -121,3 +121,45 @@ def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title
         legend=dict(orientation="h", y=-0.18),
     )
     return snr_mag_fig
+
+def build_telluric_figure(wave_um, transmittance, band_info_dict, title):
+    """Plot the PSG telluric transmittance model vs wavelength.
+
+    ``wave_um`` and ``transmittance`` are 1-D arrays of the stitched telluric
+    model (wavelength in microns and total transmittance on a 0-1 scale). Each
+    band's wavelength range from ``band_info_dict`` is shaded and labelled.
+    """
+    telluric_fig = go.Figure()
+    telluric_fig.add_trace(
+        go.Scatter(
+            x=wave_um,
+            y=transmittance,
+            mode="lines",
+            name="Total transmittance",
+            line=dict(color="#4cc9f0", width=1.5),
+            hovertemplate="λ = %{x:.4f} μm<br>Transmittance = %{y:.4f}<extra></extra>",
+        )
+    )
+
+    # Shade each band's wavelength range and label it.
+    for bnd, info in band_info_dict.items():
+        lo, hi = info["wl_range_um"]
+        telluric_fig.add_vrect(
+            x0=lo, x1=hi,
+            fillcolor=info["color"], opacity=0.12, line_width=0,
+            annotation_text=bnd, annotation_position="top",
+            annotation=dict(font=dict(color=info["color"], size=14)),
+        )
+
+    telluric_fig.update_layout(
+        title=dict(text=title, font=dict(size=16)),
+        xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(
+            title="Transmittance", showgrid=True, gridcolor="#2e2e2e", range=[0, 1.05]
+        ),
+        template="plotly_dark",
+        hovermode="x unified",
+        height=560,
+        legend=dict(orientation="h", y=-0.18),
+    )
+    return telluric_fig

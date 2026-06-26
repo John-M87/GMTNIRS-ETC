@@ -19,6 +19,7 @@ from gollumstreamlit.plotting import (
     build_etc_figure,
     build_noise_components_figure,
     build_snr_vs_mag_figure,
+    build_telluric_figure,
 )
 from gollumstreamlit.throughput import (
     load_throughput_data,
@@ -702,14 +703,16 @@ def compute_etc():
         "snr": snr_wl,
         "snr_per_band": snr_per_band,
         "telluric_applied": telluric_wave_um is not None,
+        "telluric_wave_um": telluric_wave_um,
+        "telluric_trans": telluric_trans,
         "anchor_band": etc_anchor_band,
     }
 
 # ---------------------------------------------------------------------------
 # Dashboard tabs
 # ---------------------------------------------------------------------------
-tab_spectrum, tab_signal, tab_noise, tab_snr, tab_snr_mag, tab_readme = st.tabs(
-    ["Spectrum", "Signal", "Noise", "SNR", "SNR vs Mag", "Readme"]
+tab_spectrum, tab_signal, tab_noise, tab_snr, tab_snr_mag, tab_telluric, tab_readme = st.tabs(
+    ["Spectrum", "Signal", "Noise", "SNR", "SNR vs Mag", "Telluric", "Readme"]
 )
 
 with tab_spectrum:
@@ -847,6 +850,31 @@ with tab_snr_mag:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
+with tab_telluric:
+    if etc_result is not None:
+        if etc_result["telluric_wave_um"] is not None:
+            st.plotly_chart(
+                build_telluric_figure(
+                    etc_result["telluric_wave_um"],
+                    etc_result["telluric_trans"],
+                    etc_result["band_info_dict"],
+                    f"PSG Telluric Transmittance  |  {etc_instrument}",
+                ),
+                width='stretch',
+                key="telluric_chart",
+            )
+            st.caption(
+                "Total atmospheric transmittance from the Planetary Spectrum Generator, "
+                "stitched across the selected bands."
+            )
+        else:
+            st.info(
+                "Enable 'Apply PSG telluric model' in the ETC controls to query and "
+                "display the telluric transmittance (requires a running PSG container)."
+            )
+    else:
+        st.error(f"Could not compute ETC quantities: {etc_error}")
+
 with tab_readme:
     st.markdown("""
     ## Readme
@@ -856,5 +884,6 @@ with tab_readme:
     - **Noise Tab:** Shows the total noise, including read noise, dark current, and background noise.
     - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.
     - **SNR vs Mag Tab:** Displays the per-band signal-to-noise ratio as a function of magnitude.
+    - **Telluric Tab:** Displays the PSG atmospheric transmittance model (enable 'Apply PSG telluric model' in the ETC controls).
     - **Readme Tab:** Provides this information.
     """)
