@@ -15,6 +15,11 @@ from gollumstreamlit.file_handling import (
     load_instrument_config as _load_instrument_config,
 )
 from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes_array
+from gollumstreamlit.plotting import (
+    build_etc_figure,
+    build_noise_components_figure,
+    build_snr_vs_mag_figure,
+)
 from gollumstreamlit.throughput import (
     load_throughput_data,
     format_throughput_data,
@@ -509,124 +514,6 @@ def query_telluric_curve(band_specs, psg_params):
     trans = np.concatenate([wt[1] for wt in chunks])
     order = np.argsort(wave)
     return wave[order], trans[order]
-
-def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_info_dict, ylabel, title, mag_label="mag"):
-    """Build a notebook-style plotly figure of an ETC quantity vs wavelength."""
-    etc_fig = go.Figure()
-    for mag in mags_to_plot:
-        i = int(np.argmin(np.abs(magnitude_array - mag)))
-        etc_fig.add_trace(
-            go.Scatter(
-                x=wl_grid_um,
-                y=values[i],
-                mode="lines",
-                name=f"{mag_label} = {magnitude_array[i]:.1f}",
-                hovertemplate="λ = %{x:.4f} μm<br>" + ylabel + " = %{y:.4g}<extra></extra>",
-            )
-        )
-
-    # Shade each band's wavelength range and label it.
-    for bnd, info in band_info_dict.items():
-        lo, hi = info["wl_range_um"]
-        etc_fig.add_vrect(
-            x0=lo, x1=hi,
-            fillcolor=info["color"], opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
-            annotation=dict(font=dict(color=info["color"], size=14)),
-        )
-
-    etc_fig.update_layout(
-        title=dict(text=title, font=dict(size=16)),
-        xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title=ylabel, type="log", showgrid=True, gridcolor="#2e2e2e"),
-        template="plotly_dark",
-        hovermode="x unified",
-        height=560,
-        legend=dict(orientation="h", y=-0.18),
-    )
-    return etc_fig
-
-def build_noise_components_figure(wl_grid_um, total_noise, components, band_info_dict, title):
-    """Plot total noise and each individual noise component vs wavelength (one magnitude)."""
-    noise_fig = go.Figure()
-    noise_fig.add_trace(
-        go.Scatter(
-            x=wl_grid_um,
-            y=total_noise,
-            mode="lines",
-            name="Total",
-            line=dict(color="#ffffff", width=2.5),
-            hovertemplate="λ = %{x:.4f} μm<br>Total = %{y:.4g} e⁻<extra></extra>",
-        )
-    )
-
-    component_colors = {
-        "Shot": "#f94144",
-        "Background": "#f9c74f",
-        "Read": "#90be6d",
-        "Dark current": "#577590",
-    }
-    for name, values in components.items():
-        noise_fig.add_trace(
-            go.Scatter(
-                x=wl_grid_um,
-                y=values,
-                mode="lines",
-                name=name,
-                line=dict(color=component_colors.get(name), width=1.5),
-                hovertemplate="λ = %{x:.4f} μm<br>" + name + " = %{y:.4g} e⁻<extra></extra>",
-            )
-        )
-
-    # Shade each band's wavelength range and label it.
-    for bnd, info in band_info_dict.items():
-        lo, hi = info["wl_range_um"]
-        noise_fig.add_vrect(
-            x0=lo, x1=hi,
-            fillcolor=info["color"], opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
-            annotation=dict(font=dict(color=info["color"], size=14)),
-        )
-
-    noise_fig.update_layout(
-        title=dict(text=title, font=dict(size=16)),
-        xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title="Noise (e⁻)", type="log", showgrid=True, gridcolor="#2e2e2e"),
-        template="plotly_dark",
-        hovermode="x unified",
-        height=560,
-        legend=dict(orientation="h", y=-0.18),
-    )
-    return noise_fig
-
-def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title, mag_label="mag"):
-    """Plot SNR as a function of magnitude, one curve per band (mirrors testfour.ipynb)."""
-    snr_mag_fig = go.Figure()
-    for bnd, info in band_info_dict.items():
-        if bnd not in snr_per_band:
-            continue
-        snr_mag_fig.add_trace(
-            go.Scatter(
-                x=magnitude_array,
-                y=snr_per_band[bnd],
-                mode="lines+markers",
-                name=bnd,
-                line=dict(color=info["color"], width=2),
-                marker=dict(size=5),
-                hovertemplate=mag_label + " = %{x:.2f}<br>SNR = %{y:.4g}<extra>" + bnd + "</extra>",
-            )
-        )
-
-    snr_mag_fig.update_layout(
-        title=dict(text=title, font=dict(size=16)),
-        xaxis=dict(title=mag_label, showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title="SNR", type="log", showgrid=True, gridcolor="#2e2e2e"),
-        template="plotly_dark",
-        hovermode="x unified",
-        height=560,
-        legend=dict(orientation="h", y=-0.18),
-    )
-    return snr_mag_fig
 
 def compute_etc():
     """Run the full ETC pipeline and return a dict of arrays for plotting."""
