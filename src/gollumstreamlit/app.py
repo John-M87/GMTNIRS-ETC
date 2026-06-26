@@ -12,8 +12,6 @@ from gollum.sonora import SonoraSpectrum
 from gollum.phoenix import PHOENIXSpectrum
 import astropy.units as u
 
-from muler.utilities import photometry as Photometry
-
 from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes_array
 from gollumstreamlit.throughput import (
     load_throughput_data,
@@ -382,28 +380,6 @@ norm_scalar = st.sidebar.number_input(
     help="Multiply the final flux by this scalar (e.g. to match a data spectrum's flux level).",
 )
 
-# ---------------------------------------------------------------------------
-# Sidebar - data & photometry
-# ---------------------------------------------------------------------------
-st.sidebar.markdown("---")
-st.sidebar.subheader("Data & Photometry")
-
-DATA_PATH = st.sidebar.text_input(
-    "Data file path",
-    value="/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/2mass0559_59.dat",
-    help="Absolute path to the observed spectrum file (whitespace-separated, columns: wavelength, flux).",
-)
-show_data = st.sidebar.checkbox("Overplot observed data", value=False)
-
-band = st.sidebar.selectbox(
-    "Band",
-    options=["U", "B", "V", "R", "I", "J", "H", "K"],
-    index=5,
-    help="Photometric band used to scale the spectrum.",
-)
-band_mag = st.sidebar.number_input("Band magnitude", value=0, step=1)
-show_scaled_photo = st.sidebar.checkbox("Overplot scaled photometry", value=False)
-
 # Load & plot spectrum
 @st.cache_resource(show_spinner="Loading spectrum…")
 def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download):
@@ -493,66 +469,6 @@ fig.add_trace(
 )
 
 flux_label = "Normalized Flux" if normalize else f"Flux ({spec.flux.unit})"
-
-# Observed data overplot
-if show_data and DATA_PATH:
-    try:
-        df_data = pd.read_csv(
-            DATA_PATH, sep=r"\s+", comment="#", names=["wave", "flux"]
-        )
-        # Convert um → Å to match the model wavelength axis
-        data_wave = df_data["wave"].values * 1e4
-        data_flux = df_data["flux"].values
-
-        # Normalize by 95th percentile (same as gollum show_dashboard)
-        p95 = np.nanpercentile(data_flux, 95)
-        if p95 != 0:
-            data_flux = data_flux / p95
-
-        # Apply same normalization scalar so the user can scale both together
-        data_flux = data_flux * norm_scalar
-
-        fig.add_trace(
-            go.Scatter(
-                x=data_wave,
-                y=data_flux,
-                mode="lines",
-                name="Observed data",
-                line=dict(color="#4cc9f0", width=1.0),
-                opacity=0.8,
-                hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra>Data</extra>",
-            )
-        )
-    except FileNotFoundError:
-        st.warning(f"Data file not found: {DATA_PATH}")
-    except Exception as exc:
-        st.warning(f"Could not load data file: {exc}")
-
-# Photometric magnitude
-phot = None
-try:
-    phot = Photometry()
-    phot = phot.scale(synth_spec=spec, band=band, mag=band_mag)
-except Exception as exc:
-    st.warning(f"Could not compute photometric magnitudes: {exc}")
-
-if phot is not None and show_scaled_photo:
-    try:
-        phot_wave = phot.wavelength.value
-        phot_flux = phot.flux.value
-
-        fig.add_trace(
-            go.Scatter(
-                x=phot_wave,
-                y=phot_flux,
-                mode="lines",
-                name=f"Scaled {band}-band photometry",
-                line=dict(color="#f94144", width=1.5),
-                hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra>Photometry</extra>",
-            )
-        )
-    except Exception as exc:
-        st.warning(f"Could not overplot scaled photometry: {exc}")
 
 fig.update_layout(
     title=dict(
@@ -932,9 +848,9 @@ with tab_spectrum:
     col8.metric("λ max", f"{wl_hi:.1f} Å")
     col9.metric("Scalar", f"{norm_scalar:.4f}")
 
-    col10, col11 = st.columns(2)
-    col10.metric("Band", band)
-    col11.metric("Band mag", f"{band_mag:.1f}")
+    #col10, col11 = st.columns(2)
+    #col10.metric("Band", band)
+    #col11.metric("Band mag", f"{band_mag:.1f}")
 
     # Raw data table (expandable)
     with st.expander("View spectrum data table"):
