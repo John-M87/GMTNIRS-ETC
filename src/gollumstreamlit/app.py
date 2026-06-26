@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -12,6 +9,11 @@ from gollum.sonora import SonoraSpectrum
 from gollum.phoenix import PHOENIXSpectrum
 import astropy.units as u
 
+from gollumstreamlit.file_handling import (
+    get_throughput_csv_path,
+    load_instrument_registry as _load_instrument_registry,
+    load_instrument_config as _load_instrument_config,
+)
 from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes_array
 from gollumstreamlit.throughput import (
     load_throughput_data,
@@ -59,26 +61,10 @@ PHOENIX_METALLICITY_POINTS = np.array(
 # ---------------------------------------------------------------------------
 # The list of instruments and their per-band / telescope parameters are read from
 # the instrumental-config registry and the per-instrument JSON files under
-# data/instrumental_configs/.
-DATA_DIR = Path(__file__).resolve().parents[2] / "data"
-THROUGHPUT_DIR = DATA_DIR / "throughput_sheets"
-INSTRUMENT_CONFIG_DIR = DATA_DIR / "instrumental_configs"
-INSTRUMENT_REGISTRY_PATH = INSTRUMENT_CONFIG_DIR / "registry.json"
-
-@st.cache_data(show_spinner=False)
-def load_instrument_registry():
-    """Return the list of instrument names declared in the registry file."""
-    with open(INSTRUMENT_REGISTRY_PATH) as fh:
-        registry = json.load(fh)
-    return list(registry.get("instruments", []))
-
-
-@st.cache_data(show_spinner=False)
-def load_instrument_config(instrument_name):
-    """Load and return the JSON parameter file for ``instrument_name``."""
-    cfg_path = INSTRUMENT_CONFIG_DIR / instrument_name / f"{instrument_name}.json"
-    with open(cfg_path) as fh:
-        return json.load(fh)
+# data/instrumental_configs/ (see gollumstreamlit.file_handling). The loaders are
+# wrapped here with Streamlit caching for the dashboard.
+load_instrument_registry = st.cache_data(show_spinner=False)(_load_instrument_registry)
+load_instrument_config = st.cache_data(show_spinner=False)(_load_instrument_config)
 
 # Page config
 st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
@@ -675,7 +661,7 @@ def compute_etc():
     wl_grid_angstroms = wl_grid_um * 1e4 * u.angstrom
 
     # Instrument throughput.
-    csv_path = THROUGHPUT_DIR / etc_instrument / f"{etc_instrument}_Throughput.csv"
+    csv_path = get_throughput_csv_path(instrument_config)
     throughput_df = load_throughput_data(csv_path)
     throughput_fmt = format_throughput_data(throughput_df, bands=list(band_info_dict.keys()))
 
