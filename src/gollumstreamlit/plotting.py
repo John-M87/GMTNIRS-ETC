@@ -32,7 +32,8 @@ def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_inf
     etc_fig.update_layout(
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title=ylabel, type="log", showgrid=True, gridcolor="#2e2e2e"),
+        #yaxis=dict(title=ylabel, type="log", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title=ylabel, showgrid=True, gridcolor="#2e2e2e"),
         template="plotly_dark",
         hovermode="x unified",
         height=560,
@@ -85,7 +86,8 @@ def build_noise_components_figure(wl_grid_um, total_noise, components, band_info
     noise_fig.update_layout(
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title="Noise (e⁻)", type="log", showgrid=True, gridcolor="#2e2e2e"),
+        #yaxis=dict(title="Noise (e⁻)", type="log", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title="Noise (e⁻)", showgrid=True, gridcolor="#2e2e2e"),
         template="plotly_dark",
         hovermode="x unified",
         height=560,

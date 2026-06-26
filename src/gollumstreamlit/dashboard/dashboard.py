@@ -111,7 +111,7 @@ if model_choice == "PHOENIX":
     default_teff = 10000
     default_logg = 4.5
     default_metallicity = -0.5
-    default_wl_lo, default_wl_hi = 10828.540, 26017.402
+    default_wl_lo, default_wl_hi = 10750.0, 54000.0
 else:
     teff_points = SONORA_TEFF_POINTS
     logg_points = SONORA_LOGG_POINTS
@@ -119,7 +119,7 @@ else:
     default_teff = 1000
     default_logg = 5.0
     default_metallicity = 0.0
-    default_wl_lo, default_wl_hi = 12828.540, 13017.402
+    default_wl_lo, default_wl_hi = 10750.0, 54000.0
 
 def _closest_index(points, value):
     """Index of the grid point closest to ``value`` (for default selection)."""
@@ -402,6 +402,25 @@ def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download)
         #download=download,
     )
 
+def apply_post_processing(spectrum):
+    """Apply the shared post-processing chain (rotational broadening + RV shift).
+
+    The same processing is used for the spectrum shown in the Spectrum tab and
+    for the spectrum fed into the ETC pipeline, so the two stay consistent.
+    """
+    processed_spec = spectrum
+    if vsini > 0.0:
+        try:
+            processed_spec = processed_spec.rotationally_broaden(vsini, u1=u1, u2=u2)
+        except Exception as exc:
+            st.warning(f"Rotational broadening failed: {exc}")
+    if rv != 0.0:
+        try:
+            processed_spec = processed_spec.rv_shift(rv)
+        except Exception as exc:
+            st.warning(f"RV shift failed: {exc}")
+    return processed_spec
+
 if wl_lo >= wl_hi:
     st.error("Min wavelength must be less than Max wavelength.")
     st.stop()
@@ -425,22 +444,10 @@ if flux.size == 0:
     )
     st.stop()
 
-# Post-processing chain (mirrors gollum show_dashboard order)
-processed = spec
-
-# 1. Rotational broadening
-if vsini > 0.0:
-    try:
-        processed = processed.rotationally_broaden(vsini, u1=u1, u2=u2)
-    except Exception as exc:
-        st.warning(f"Rotational broadening failed: {exc}")
-
-# 2. RV shift
-if rv != 0.0:
-    try:
-        processed = processed.rv_shift(rv)
-    except Exception as exc:
-        st.warning(f"RV shift failed: {exc}")
+# Post-processing chain (mirrors gollum show_dashboard order). The processed
+# spectrum here is reused by the ETC pipeline so the Spectrum tab and the rest
+# of the dashboard stay consistent.
+processed = apply_post_processing(spec)
 
 wavelength = processed.wavelength.value
 flux = processed.flux.value
@@ -454,34 +461,7 @@ if normalize:
 # 4. Normalization scalar
 flux = flux * norm_scalar
 
-# Plotly figure
-fig = go.Figure()
-
-fig.add_trace(
-    go.Scatter(
-        x=wavelength,
-        y=flux,
-        mode="lines",
-        name=f"Teff={teff} K  log g={logg}  [M/H]={metallicity}  vsini={vsini:.0f}  RV={rv:+.0f} km/s",
-        line=dict(color="#f77f00", width=1.5),
-        hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra></extra>",
-    )
-)
-
 flux_label = "Normalized Flux" if normalize else f"Flux ({spec.flux.unit})"
-
-fig.update_layout(
-    title=dict(
-        text=f"{model_choice}  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}",
-        font=dict(size=16),
-    ),
-    xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
-    yaxis=dict(title=flux_label, showgrid=True, gridcolor="#2e2e2e"),
-    template="plotly_dark",
-    hovermode="x unified",
-    height=520,
-    legend=dict(orientation="h", y=-0.15),
-)
 
 # ---------------------------------------------------------------------------
 # ETC pipeline helpers (Signal / Noise / SNR) - mirrors notebooks/testfive.ipynb
@@ -524,7 +504,7 @@ def query_telluric_curve(band_specs, psg_params):
     order = np.argsort(wave)
     return wave[order], trans[order]
 
-def compute_etc():
+def compute_etc(include_between_bands=False):
     """Run the full ETC pipeline and return a dict of arrays for plotting."""
     if not etc_bands:
         raise ValueError("Select at least one band in the ETC sidebar section.")
@@ -568,6 +548,21 @@ def compute_etc():
             (bnd, info["wl_range_um"][0], info["wl_range_um"][1], info["R"])
             for bnd, info in band_info_dict.items()
         )
+        # Optionally query the gaps between bands so the telluric model can be
+        # shown continuously across the whole span.
+        if include_between_bands:
+            ordered = sorted(
+                band_info_dict.items(), key=lambda kv: kv[1]["wl_range_um"][0]
+            )
+            gap_specs = []
+            for (lbnd, linfo), (rbnd, rinfo) in zip(ordered, ordered[1:]):
+                gap_lo = linfo["wl_range_um"][1]
+                gap_hi = rinfo["wl_range_um"][0]
+                if gap_hi > gap_lo:
+                    gap_specs.append(
+                        (f"{lbnd}->{rbnd}", gap_lo, gap_hi, min(linfo["R"], rinfo["R"]))
+                    )
+            band_specs = band_specs + tuple(gap_specs)
         psg_params = (
             ("observatory_altitude", float(psg_observatory_altitude)),
             ("altitude_unit", "km"),
@@ -608,11 +603,13 @@ def compute_etc():
         telluric_wl = np.ones_like(wl_grid_um)
     band_total_wl = band_total_wl * telluric_wl
 
-    # Synthetic spectrum spanning the full ETC wavelength range (same stellar params).
+    # Synthetic spectrum spanning the full ETC wavelength range (same stellar
+    # params), processed with the same post-processing chain as the Spectrum tab.
     etc_spec = load_spectrum(
         model_choice, teff, logg, metallicity,
         etc_wl_lo_um * 1e4, etc_wl_hi_um * 1e4, download,
     )
+    etc_spec = apply_post_processing(etc_spec)
 
     flux_wl = calculate_flux_for_magnitudes_array(
         synth_spec=etc_spec,
@@ -711,11 +708,77 @@ def compute_etc():
 # ---------------------------------------------------------------------------
 # Dashboard tabs
 # ---------------------------------------------------------------------------
+# Wavelength ranges (in microns) of the selected instrument bands, reused to
+# highlight the bands in the Spectrum and Telluric tabs.
+selected_band_ranges = {
+    bnd: (
+        float(instrument_bands_info[bnd]["wl_range_lo_um"]),
+        float(instrument_bands_info[bnd]["wl_range_hi_um"]),
+        instrument_bands_info[bnd].get("color", "#888888"),
+    )
+    for bnd in etc_bands
+}
+
 tab_spectrum, tab_signal, tab_noise, tab_snr, tab_snr_mag, tab_telluric, tab_readme = st.tabs(
     ["Spectrum", "Signal", "Noise", "SNR", "SNR vs Mag", "Telluric", "Readme"]
 )
 
 with tab_spectrum:
+    show_between_bands_spectrum = st.checkbox(
+        "Show wavelengths between bands",
+        value=True,
+        key="spectrum_between_bands",
+        help=(
+            "When unchecked, only the wavelengths inside the selected instrument "
+            "bands are plotted; the band ranges stay highlighted either way."
+        ),
+    )
+
+    spectrum_flux = flux
+    if not show_between_bands_spectrum and selected_band_ranges:
+        in_band = np.zeros_like(wavelength, dtype=bool)
+        for lo_um, hi_um, _color in selected_band_ranges.values():
+            in_band |= (wavelength >= lo_um * 1e4) & (wavelength <= hi_um * 1e4)
+        spectrum_flux = np.where(in_band, flux, np.nan)
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=wavelength,
+            y=spectrum_flux,
+            mode="lines",
+            name=f"Teff={teff} K  log g={logg}  [M/H]={metallicity}  vsini={vsini:.0f}  RV={rv:+.0f} km/s",
+            line=dict(color="#f77f00", width=1.5),
+            hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra></extra>",
+        )
+    )
+
+    # Highlight the selected instrument bands that overlap the spectrum range.
+    wl_min, wl_max = float(np.nanmin(wavelength)), float(np.nanmax(wavelength))
+    for bnd, (lo_um, hi_um, color) in selected_band_ranges.items():
+        lo_a, hi_a = lo_um * 1e4, hi_um * 1e4
+        if hi_a < wl_min or lo_a > wl_max:
+            continue
+        fig.add_vrect(
+            x0=max(lo_a, wl_min), x1=min(hi_a, wl_max),
+            fillcolor=color, opacity=0.12, line_width=0,
+            annotation_text=bnd, annotation_position="top",
+            annotation=dict(font=dict(color=color, size=14)),
+        )
+
+    fig.update_layout(
+        title=dict(
+            text=f"{model_choice}  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}",
+            font=dict(size=16),
+        ),
+        xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title=flux_label, showgrid=True, gridcolor="#2e2e2e"),
+        template="plotly_dark",
+        hovermode="x unified",
+        height=520,
+        legend=dict(orientation="h", y=-0.15),
+    )
+
     st.plotly_chart(fig, width='stretch', key="spectrum_chart")
 
     # Parameter summary
@@ -737,11 +800,25 @@ with tab_spectrum:
         df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
         st.dataframe(df_display, width='stretch')
 
+# The telluric "between bands" toggle lives in the Telluric tab but must be read
+# before the ETC pipeline runs so it can drive the PSG query.
+with tab_telluric:
+    show_between_bands_telluric = st.checkbox(
+        "Show wavelengths between bands",
+        value=False,
+        key="telluric_between_bands",
+        help=(
+            "When checked, the PSG telluric model is also queried for the "
+            "wavelengths between the selected bands (extra PSG queries). The "
+            "band ranges stay highlighted either way."
+        ),
+    )
+
 # Run the ETC pipeline once; reuse the result across the Signal/Noise/SNR tabs.
 etc_result = None
 etc_error = None
 try:
-    etc_result = compute_etc()
+    etc_result = compute_etc(include_between_bands=show_between_bands_telluric)
 except Exception as exc:
     etc_error = str(exc)
 
@@ -864,8 +941,9 @@ with tab_telluric:
                 key="telluric_chart",
             )
             st.caption(
-                "Total atmospheric transmittance from the Planetary Spectrum Generator, "
-                "stitched across the selected bands."
+                "Total atmospheric transmittance from the Planetary Spectrum Generator. "
+                "Enable 'Show wavelengths between bands' above to also query the gaps "
+                "between bands."
             )
         else:
             st.info(
@@ -879,11 +957,11 @@ with tab_readme:
     st.markdown("""
     ## Readme
     This ETC (Exposure Time Calculator) allows you to simulate the expected signal, noise, and SNR for a given astronomical observation setup.
-    - **Spectrum Tab:** Displays the synthetic spectrum based on the selected model and parameters.
+    - **Spectrum Tab:** Displays the synthetic spectrum based on the selected model and parameters. Toggle 'Show wavelengths between bands' to restrict the plot to the selected instrument bands.
     - **Signal Tab:** Shows the expected signal in electrons as a function of wavelength.
     - **Noise Tab:** Shows the total noise, including read noise, dark current, and background noise.
     - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.
     - **SNR vs Mag Tab:** Displays the per-band signal-to-noise ratio as a function of magnitude.
-    - **Telluric Tab:** Displays the PSG atmospheric transmittance model (enable 'Apply PSG telluric model' in the ETC controls).
+    - **Telluric Tab:** Displays the PSG atmospheric transmittance model (enable 'Apply PSG telluric model' in the ETC controls). Toggle 'Show wavelengths between bands' to also query the gaps between bands.
     - **Readme Tab:** Provides this information.
     """)
