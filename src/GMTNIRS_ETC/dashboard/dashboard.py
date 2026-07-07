@@ -264,6 +264,38 @@ with _etc_expander_cols2[0].expander("Exposure"):
         "Total integration time (s)", value=3600.0, min_value=1.0, step=60.0,
         help="Total on-sky time; the number of exposures is total / exposure time.",
     )
+    per_band_exposure = st.checkbox(
+        "Set exposure per band",
+        value=False,
+        help=(
+            "Override the exposure time and number of exposures independently "
+            "for each spectral band/channel. When unchecked the global values "
+            "above apply to every band."
+        ),
+    )
+    band_exposure_settings = {}
+    if per_band_exposure:
+        _default_n_exp = max(int(round(total_time / exposure_time)), 1)
+        for _bnd in etc_bands:
+            _exp_cols = st.columns(2)
+            _band_exp_time = _exp_cols[0].number_input(
+                f"{_bnd} exp. time (s)",
+                value=float(exposure_time),
+                min_value=1.0,
+                step=10.0,
+                key=f"exp_time_{_bnd}",
+            )
+            _band_n_exp = _exp_cols[1].number_input(
+                f"{_bnd} # exposures",
+                value=_default_n_exp,
+                min_value=1,
+                step=1,
+                key=f"n_exp_{_bnd}",
+            )
+            band_exposure_settings[_bnd] = (float(_band_exp_time), int(_band_n_exp))
+            st.caption(
+                f"{_bnd}: total integration = {_band_exp_time * _band_n_exp:,.0f} s"
+            )
 
 with _etc_expander_cols2[1].expander("Wavelength grid"):
     n_wl_points = st.number_input(
@@ -697,9 +729,22 @@ def compute_etc(include_between_bands=False):
         wavelengths=wl_grid_um,
     )
 
-    # Exposure bookkeeping.
-    num_exposures = total_time / exposure_time
-    integration_time = total_time * u.s
+    # Exposure bookkeeping. In per-band mode every band/channel gets its own
+    # exposure time and number of exposures (mapped onto the wavelength grid);
+    # otherwise the global exposure/total time applies to all bands.
+    if per_band_exposure and band_exposure_settings:
+        for bnd in band_info_dict:
+            exp_t, n_exp = band_exposure_settings.get(
+                bnd, (float(exposure_time), total_time / exposure_time)
+            )
+            band_info_dict[bnd]["exposure_time_s"] = float(exp_t)
+            band_info_dict[bnd]["num_exposures"] = float(n_exp)
+            band_info_dict[bnd]["integration_time_s"] = float(exp_t) * float(n_exp)
+        num_exposures = map_prop("num_exposures")
+        integration_time = map_prop("integration_time_s") * u.s
+    else:
+        num_exposures = total_time / exposure_time
+        integration_time = total_time * u.s
 
     signal_wl = calculate_signal(
         band_total=band_total_wl,
@@ -734,10 +779,12 @@ def compute_etc(include_between_bands=False):
 
     # Individual noise variances (e^-2). The helpers return squared noise, so the
     # total noise is the quadrature sum (sqrt of the sum of these variances).
+    # In per-band exposure mode the read and dark-current variances are
+    # per-wavelength arrays rather than scalars.
     shot_var = np.asarray(calculate_shot_noise(signal_wl).value, dtype=float)
     background_var = np.asarray(background_noise_wl.value, dtype=float)
-    read_var = float(read_noise)
-    dark_var = float(dark_current_noise.value)
+    read_var = np.asarray(read_noise, dtype=float)
+    dark_var = np.asarray(dark_current_noise.value, dtype=float)
 
     total_noise_wl = np.sqrt(shot_var + background_var + read_var + dark_var)
 
