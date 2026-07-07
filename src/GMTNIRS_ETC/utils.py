@@ -342,7 +342,7 @@ if __name__ == "__main__":
         "K": {"wl_center_angstroms": BAND_UM["K"]*1e4 * u.angstrom, "color": "green", "wl_center_um": BAND_UM["K"], "R": 65000, "mag": BAND_MAG, "emissivity": 0.27, "SZM": 6.67e-21 * u.erg / (u.s *u.Hz * u.cm**2)},
     }
     
-    from gollumstreamlit.throughput import load_throughput_data, format_throughput_data, get_throughput_per_band
+    from GMTNIRS_ETC.throughput import load_throughput_data, format_throughput_data, get_throughput_per_band
     throughput_data_df = load_throughput_data("/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv")
     throughput_data_df_formatted = format_throughput_data(throughput_data_df, bands=list(BAND_INFO_DICT.keys()))
     total_throughput = get_throughput_per_band(throughput_data_df_formatted, bands=list(BAND_INFO_DICT.keys()))
@@ -357,7 +357,7 @@ if __name__ == "__main__":
     magnitude_array = np.arange(15, 20, 1)
     
     #flux = 1e-29 * u.erg / (u.s * u.cm**2 * u.Hz) # Example flux value in erg/s/cm^2/Hz
-    from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes, get_test_spectrum
+    from GMTNIRS_ETC.photometry_utils import calculate_flux_for_magnitudes, get_test_spectrum
     synth_spec = get_test_spectrum()
     flux = calculate_flux_for_magnitudes(synth_spec, BAND_INFO_DICT, magnitude_array)
     #print(flux.to_string())

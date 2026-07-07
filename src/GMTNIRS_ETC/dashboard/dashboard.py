@@ -9,25 +9,25 @@ from gollum.sonora import SonoraSpectrum
 from gollum.phoenix import PHOENIXSpectrum
 import astropy.units as u
 
-from gollumstreamlit.file_handling import (
+from GMTNIRS_ETC.file_handling import (
     get_throughput_csv_path,
     load_instrument_registry as _load_instrument_registry,
     load_instrument_config as _load_instrument_config,
 )
-from gollumstreamlit.photometry_utils import calculate_flux_for_magnitudes_array
-from gollumstreamlit.plotting import (
+from GMTNIRS_ETC.photometry_utils import calculate_flux_for_magnitudes_array
+from GMTNIRS_ETC.plotting import (
     build_etc_figure,
     build_noise_components_figure,
     build_snr_vs_mag_figure,
     build_telluric_figure,
 )
-from gollumstreamlit.throughput import (
+from GMTNIRS_ETC.throughput import (
     load_throughput_data,
     format_throughput_data,
     get_throughput_per_band,
 )
-from gollumstreamlit.psg_interface import query_telluric_model
-from gollumstreamlit.utils import (
+from GMTNIRS_ETC.psg_interface import query_telluric_model
+from GMTNIRS_ETC.utils import (
     calculate_signal,
     calculate_background_noise,
     calculate_read_noise,
