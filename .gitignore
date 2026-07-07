@@ -1,3 +1,5 @@
 /src/gollumstreamlit.egg-info
 
 __pycache__/
+
+.DS_Store
