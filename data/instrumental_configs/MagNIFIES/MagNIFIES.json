@@ -6,6 +6,13 @@
         "telescope_area_cm2": 332000,
         "telescope_etendue_cm2_sr": 1.05E-07
     },
+    "slit_info": {
+        "mode": "seeing",
+        "slit_width_arcsec": 0.35,
+        "telescope_diameter_m": 6.5,
+        "seeing_ref_arcsec": 0.7,
+        "seeing_ref_wl_um": 0.5
+    },
     "bands_info": {
         "J": {
             "wl_center_angstroms": 12300,

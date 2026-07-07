@@ -18,9 +18,11 @@ from GMTNIRS_ETC.photometry_utils import calculate_flux_for_magnitudes_array
 from GMTNIRS_ETC.plotting import (
     build_etc_figure,
     build_noise_components_figure,
+    build_slit_throughput_figure,
     build_snr_vs_mag_figure,
     build_telluric_figure,
 )
+from GMTNIRS_ETC.slit_throughput import calculate_slit_throughput
 from GMTNIRS_ETC.throughput import (
     load_throughput_data,
     format_throughput_data,
@@ -330,6 +332,62 @@ with etc_box.expander("PSG telluric parameters"):
         help="Surface pressure in millibar (ATMOSPHERE-PRESSURE). Only used when override is enabled.",
     )
 
+with etc_box.expander("Slit throughput"):
+    slit_info = instrument_config.get("slit_info")
+    if slit_info:
+        use_slit_model = st.checkbox(
+            "Wavelength-dependent slit throughput",
+            value=True,
+            help=(
+                "Replace the static 'Slit' row of the throughput sheet with a "
+                "wavelength-dependent slit-loss model (diffraction + seeing or "
+                "diffraction x Strehl, depending on the instrument)."
+            ),
+        )
+        slit_mode = slit_info.get("mode", "seeing")
+        st.caption(
+            f"Mode: **{slit_mode}**  |  slit width: "
+            f"{float(slit_info['slit_width_arcsec']):.3f}\"  |  telescope diameter: "
+            f"{float(slit_info['telescope_diameter_m']):.1f} m (from the instrument config)"
+        )
+        if slit_mode == "seeing":
+            slit_seeing_ref = st.number_input(
+                "Seeing FWHM at reference λ (arcsec)",
+                value=float(slit_info.get("seeing_ref_arcsec", 0.7)),
+                min_value=0.1,
+                max_value=3.0,
+                step=0.05,
+                format="%.2f",
+                help="Atmospheric seeing at the reference wavelength; scaled as λ^-0.2 (Kolmogorov).",
+            )
+            slit_seeing_ref_wl = st.number_input(
+                "Seeing reference wavelength (µm)",
+                value=float(slit_info.get("seeing_ref_wl_um", 0.5)),
+                min_value=0.3,
+                max_value=5.0,
+                step=0.1,
+                format="%.2f",
+            )
+            slit_wavefront_error = float(slit_info.get("wavefront_error_nm", 185.0))
+        else:
+            slit_wavefront_error = st.number_input(
+                "AO wavefront error σ (nm)",
+                value=float(slit_info.get("wavefront_error_nm", 185.0)),
+                min_value=0.0,
+                max_value=1000.0,
+                step=5.0,
+                format="%.0f",
+                help="Residual AO wavefront error RMS; sets the Strehl ratio S(λ) = exp(-(2πσ/λ)²).",
+            )
+            slit_seeing_ref = float(slit_info.get("seeing_ref_arcsec", 0.7))
+            slit_seeing_ref_wl = float(slit_info.get("seeing_ref_wl_um", 0.5))
+    else:
+        use_slit_model = False
+        st.caption(
+            "This instrument's config has no 'slit_info' block; the static "
+            "'Slit' row from the throughput sheet is used instead."
+        )
+
 # ---------------------------------------------------------------------------
 # Main controls - post-processing (collapsible inside the models container)
 # ---------------------------------------------------------------------------
@@ -577,6 +635,14 @@ def compute_etc(include_between_bands=False):
             atm_mask = throughput_fmt["Object"] == "Atmosphere"
             throughput_fmt.loc[atm_mask, list(band_info_dict.keys())] = 1.0
 
+    # Wavelength-dependent slit throughput: neutralise the static 'Slit' row of
+    # the throughput sheet (to avoid double counting) and apply the computed
+    # slit-loss curve to the per-wavelength throughput instead.
+    slit_result = None
+    if use_slit_model and slit_info:
+        slit_mask = throughput_fmt["Object"].str.strip() == "Slit"
+        throughput_fmt.loc[slit_mask, list(band_info_dict.keys())] = 1.0
+
     total_throughput = get_throughput_per_band(throughput_fmt, bands=list(band_info_dict.keys()))
     for bnd in band_info_dict:
         band_info_dict[bnd]["total_band_throughput"] = total_throughput.loc["total_band_throughput", bnd]
@@ -602,6 +668,18 @@ def compute_etc(include_between_bands=False):
     else:
         telluric_wl = np.ones_like(wl_grid_um)
     band_total_wl = band_total_wl * telluric_wl
+
+    if use_slit_model and slit_info:
+        slit_result = calculate_slit_throughput(
+            wl_grid_um,
+            slit_width_arcsec=float(slit_info["slit_width_arcsec"]),
+            telescope_diameter_m=float(slit_info["telescope_diameter_m"]),
+            mode=slit_info.get("mode", "seeing"),
+            seeing_ref_arcsec=float(slit_seeing_ref),
+            seeing_ref_wl_um=float(slit_seeing_ref_wl),
+            wavefront_error_nm=float(slit_wavefront_error),
+        )
+        band_total_wl = band_total_wl * slit_result["throughput"]
 
     # Synthetic spectrum spanning the full ETC wavelength range (same stellar
     # params), processed with the same post-processing chain as the Spectrum tab.
@@ -702,6 +780,7 @@ def compute_etc(include_between_bands=False):
         "telluric_applied": telluric_wave_um is not None,
         "telluric_wave_um": telluric_wave_um,
         "telluric_trans": telluric_trans,
+        "slit_result": slit_result,
         "anchor_band": etc_anchor_band,
     }
 
@@ -719,8 +798,8 @@ selected_band_ranges = {
     for bnd in etc_bands
 }
 
-tab_snr, tab_snr_mag, tab_spectrum, tab_signal, tab_noise, tab_telluric, tab_readme = st.tabs(
-    ["SNR", "SNR vs Mag", "Spectrum", "Signal", "Noise", "Telluric", "Readme"]
+tab_snr, tab_snr_mag, tab_spectrum, tab_signal, tab_noise, tab_telluric, tab_slit, tab_readme = st.tabs(
+    ["SNR", "SNR vs Mag", "Spectrum", "Signal", "Noise", "Telluric", "Slit Throughput", "Readme"]
 )
 
 with tab_spectrum:
@@ -953,6 +1032,46 @@ with tab_telluric:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
+with tab_slit:
+    if etc_result is not None:
+        if etc_result["slit_result"] is not None:
+            slit_mode_label = slit_info.get("mode", "seeing") if slit_info else "?"
+            st.plotly_chart(
+                build_slit_throughput_figure(
+                    etc_result["wl_grid_um"],
+                    etc_result["slit_result"],
+                    etc_result["band_info_dict"],
+                    f"Slit Throughput ({slit_mode_label} mode)  |  {etc_instrument}",
+                ),
+                width='stretch',
+                key="slit_chart",
+            )
+            if slit_info:
+                if slit_mode_label == "diffraction":
+                    st.caption(
+                        f"Slit width {float(slit_info['slit_width_arcsec'])*1e3:.0f} mas, "
+                        f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
+                        f"AO wavefront error σ = {slit_wavefront_error:.0f} nm. "
+                        "Transmission = 1 - exp(-(θ_slit/θ_diff)²), multiplied by the "
+                        "Strehl ratio S(λ) = exp(-(2πσ/λ)²)."
+                    )
+                else:
+                    st.caption(
+                        f"Slit width {float(slit_info['slit_width_arcsec']):.2f}\", "
+                        f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
+                        f"seeing {slit_seeing_ref:.2f}\" at {slit_seeing_ref_wl:.2f} µm (scaled as λ^-0.2). "
+                        "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
+                        "θ_tot = √(θ_seeing² + θ_diff²)."
+                    )
+        else:
+            st.info(
+                "Wavelength-dependent slit throughput is disabled (or this instrument "
+                "has no 'slit_info' config); the static 'Slit' row from the throughput "
+                "sheet is being used. Enable it in the 'Slit throughput' ETC expander."
+            )
+    else:
+        st.error(f"Could not compute ETC quantities: {etc_error}")
+
 with tab_readme:
     st.markdown("""
     ## Readme
@@ -963,5 +1082,6 @@ with tab_readme:
     - **Signal Tab:** Shows the expected signal in electrons as a function of wavelength.
     - **Noise Tab:** Shows the total noise, including read noise, dark current, and background noise.
     - **Telluric Tab:** Displays the PSG atmospheric transmittance model (enable 'Apply PSG telluric model' in the ETC controls). Toggle 'Show wavelengths between bands' to also query the gaps between bands.
+    - **Slit Throughput Tab:** Displays the wavelength-dependent slit throughput model (diffraction + seeing for natural-seeing instruments; diffraction x Strehl for AO-fed instruments) applied in place of the static 'Slit' row of the throughput sheet.
     - **Readme Tab:** Provides this information.
     """)

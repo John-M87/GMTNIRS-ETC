@@ -1,6 +1,8 @@
 /src/gollumstreamlit.egg-info
 /src/GMTNIRS_ETC.egg-info
 
+.vscode/
+
 __pycache__/
 
 .DS_Store

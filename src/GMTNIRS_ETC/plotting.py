@@ -95,6 +95,90 @@ def build_noise_components_figure(wl_grid_um, total_noise, components, band_info
     )
     return noise_fig
 
+def build_slit_throughput_figure(wl_grid_um, slit_result, band_info_dict, title):
+    """Plot the wavelength-dependent slit throughput and its components.
+
+    ``slit_result`` is the dict returned by
+    :func:`GMTNIRS_ETC.slit_throughput.calculate_slit_throughput`.
+    """
+    slit_fig = go.Figure()
+    slit_fig.add_trace(
+        go.Scatter(
+            x=wl_grid_um,
+            y=slit_result["throughput"],
+            mode="lines",
+            name="Total slit throughput",
+            line=dict(color="#ffffff", width=2.5),
+            hovertemplate="λ = %{x:.4f} μm<br>Throughput = %{y:.4f}<extra></extra>",
+        )
+    )
+    slit_fig.add_trace(
+        go.Scatter(
+            x=wl_grid_um,
+            y=slit_result["slit_transmission"],
+            mode="lines",
+            name="Slit transmission",
+            line=dict(color="#f9c74f", width=1.5, dash="dash"),
+            hovertemplate="λ = %{x:.4f} μm<br>Transmission = %{y:.4f}<extra></extra>",
+        )
+    )
+    if slit_result.get("strehl") is not None:
+        slit_fig.add_trace(
+            go.Scatter(
+                x=wl_grid_um,
+                y=slit_result["strehl"],
+                mode="lines",
+                name="Strehl ratio",
+                line=dict(color="#90be6d", width=1.5, dash="dash"),
+                hovertemplate="λ = %{x:.4f} μm<br>Strehl = %{y:.4f}<extra></extra>",
+            )
+        )
+    if slit_result.get("theta_seeing_arcsec") is not None:
+        slit_fig.add_trace(
+            go.Scatter(
+                x=wl_grid_um,
+                y=slit_result["theta_seeing_arcsec"],
+                mode="lines",
+                name="Seeing FWHM (arcsec)",
+                line=dict(color="#f94144", width=1.5, dash="dot"),
+                yaxis="y2",
+                hovertemplate="λ = %{x:.4f} μm<br>Seeing = %{y:.4f}\"<extra></extra>",
+            )
+        )
+    slit_fig.add_trace(
+        go.Scatter(
+            x=wl_grid_um,
+            y=slit_result["theta_diff_arcsec"],
+            mode="lines",
+            name="Diffraction limit (arcsec)",
+            line=dict(color="#577590", width=1.5, dash="dot"),
+            yaxis="y2",
+            hovertemplate="λ = %{x:.4f} μm<br>Diffraction = %{y:.4f}\"<extra></extra>",
+        )
+    )
+
+    # Shade each band's wavelength range and label it.
+    for bnd, info in band_info_dict.items():
+        lo, hi = info["wl_range_um"]
+        slit_fig.add_vrect(
+            x0=lo, x1=hi,
+            fillcolor=info["color"], opacity=0.12, line_width=0,
+            annotation_text=bnd, annotation_position="top",
+            annotation=dict(font=dict(color=info["color"], size=14)),
+        )
+
+    slit_fig.update_layout(
+        title=dict(text=title, font=dict(size=16)),
+        xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title="Throughput fraction", range=[0, 1.05], showgrid=True, gridcolor="#2e2e2e"),
+        yaxis2=dict(title="Angular size (arcsec)", overlaying="y", side="right", showgrid=False),
+        template="plotly_dark",
+        hovermode="x unified",
+        height=560,
+        legend=dict(orientation="h", y=-0.18),
+    )
+    return slit_fig
+
 def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title, mag_label="mag"):
     """Plot SNR as a function of magnitude, one curve per band (mirrors testfour.ipynb)."""
     snr_mag_fig = go.Figure()

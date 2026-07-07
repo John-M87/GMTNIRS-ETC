@@ -6,6 +6,12 @@
         "telescope_area_cm2": 3680000,
         "telescope_etendue_cm2_sr": 4.15e-08
     },
+    "slit_info": {
+        "mode": "diffraction",
+        "slit_width_arcsec": 0.060,
+        "telescope_diameter_m": 25.4,
+        "wavefront_error_nm": 185
+    },
     "bands_info": {
         "J": {
             "wl_center_angstroms": 12300,
