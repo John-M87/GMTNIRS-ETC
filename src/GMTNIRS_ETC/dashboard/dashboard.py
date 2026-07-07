@@ -819,6 +819,7 @@ def compute_etc(include_between_bands=False):
         "magnitude_array": magnitude_array,
         "mags_to_plot": mags_to_plot,
         "band_info_dict": band_info_dict,
+        "flux": np.asarray(flux_wl, dtype=float),
         "signal": signal_vals,
         "noise": total_noise_wl,
         "noise_components": noise_components,
@@ -925,6 +926,13 @@ with tab_spectrum:
     with st.expander("View spectrum data table"):
         df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
         st.dataframe(df_display, width='stretch')
+    st.download_button(
+        "Download spectrum CSV",
+        pd.DataFrame({"wavelength_angstrom": wavelength, "flux": flux}).to_csv(index=False).encode("utf-8"),
+        file_name=f"{model_choice.replace(' ', '_')}_Teff{teff}_logg{logg}_Z{metallicity}_spectrum.csv",
+        mime="text/csv",
+        key="spectrum_csv",
+    )
 
 # The telluric "between bands" toggle lives in the Telluric tab but must be read
 # before the ETC pipeline runs so it can drive the PSG query.
@@ -952,6 +960,30 @@ etc_title_suffix = (
     f"{etc_instrument}  |  {model_choice}  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}"
 )
 
+# ---------------------------------------------------------------------------
+# CSV export helpers
+# ---------------------------------------------------------------------------
+def etc_quantity_dataframe(wl_grid_um, values, magnitude_array, mag_label, value_label):
+    """DataFrame with a wavelength column and one column per magnitude.
+
+    ``values`` has shape (n_mags, n_wl) (or (n_wl,), treated as one magnitude).
+    """
+    values = np.atleast_2d(np.asarray(values, dtype=float))
+    data = {"wavelength_um": np.asarray(wl_grid_um, dtype=float)}
+    for i, mag in enumerate(magnitude_array):
+        data[f"{value_label}[{mag_label}={mag:.2f}]"] = values[i]
+    return pd.DataFrame(data)
+
+def csv_download_button(df, filename, key, label="Download CSV"):
+    """Render a download button that exports ``df`` as a CSV file."""
+    st.download_button(
+        label,
+        df.to_csv(index=False).encode("utf-8"),
+        file_name=filename,
+        mime="text/csv",
+        key=key,
+    )
+
 with tab_signal:
     if etc_result is not None:
         st.plotly_chart(
@@ -967,6 +999,21 @@ with tab_signal:
         )
         if not etc_result["telluric_applied"]:
             st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
+        _mag_label = f"{etc_result['anchor_band']}mag"
+        signal_export_df = etc_quantity_dataframe(
+            etc_result["wl_grid_um"], etc_result["signal"],
+            etc_result["magnitude_array"], _mag_label, "signal_e-",
+        )
+        flux_export_df = etc_quantity_dataframe(
+            etc_result["wl_grid_um"], etc_result["flux"],
+            etc_result["magnitude_array"], _mag_label, "flux_erg_s_cm2_Hz",
+        )
+        csv_download_button(
+            pd.concat([signal_export_df, flux_export_df.drop(columns="wavelength_um")], axis=1),
+            f"{etc_instrument}_signal_flux_vs_wavelength.csv",
+            "signal_csv",
+            label="Download signal + flux CSV",
+        )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
@@ -1016,6 +1063,25 @@ with tab_noise:
                 width='stretch',
                 key="noise_chart",
             )
+        _mag_label = f"{etc_result['anchor_band']}mag"
+        noise_export_df = etc_quantity_dataframe(
+            etc_result["wl_grid_um"], etc_result["noise"],
+            etc_result["magnitude_array"], _mag_label, "total_noise_e-",
+        )
+        for _name, _arr in etc_result["noise_components"].items():
+            _comp_df = etc_quantity_dataframe(
+                etc_result["wl_grid_um"], _arr, etc_result["magnitude_array"],
+                _mag_label, f"{_name.lower().replace(' ', '_')}_noise_e-",
+            )
+            noise_export_df = pd.concat(
+                [noise_export_df, _comp_df.drop(columns="wavelength_um")], axis=1
+            )
+        csv_download_button(
+            noise_export_df,
+            f"{etc_instrument}_noise_vs_wavelength.csv",
+            "noise_csv",
+            label="Download noise CSV (total + components)",
+        )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
@@ -1031,6 +1097,15 @@ with tab_snr:
             ),
             width='stretch',
             key="snr_chart",
+        )
+        csv_download_button(
+            etc_quantity_dataframe(
+                etc_result["wl_grid_um"], etc_result["snr"],
+                etc_result["magnitude_array"], f"{etc_result['anchor_band']}mag", "snr",
+            ),
+            f"{etc_instrument}_snr_vs_wavelength.csv",
+            "snr_csv",
+            label="Download SNR CSV",
         )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
@@ -1049,6 +1124,17 @@ with tab_snr_mag:
         )
         st.caption(
             "Per-band SNR is the median of the per-wavelength SNR within each band's range."
+        )
+        csv_download_button(
+            pd.DataFrame(
+                {
+                    f"{etc_result['anchor_band']}mag": etc_result["magnitude_array"],
+                    **{f"snr_{bnd}": vals for bnd, vals in etc_result["snr_per_band"].items()},
+                }
+            ),
+            f"{etc_instrument}_snr_vs_magnitude.csv",
+            "snr_mag_csv",
+            label="Download SNR vs magnitude CSV",
         )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
@@ -1070,6 +1156,17 @@ with tab_telluric:
                 "Total atmospheric transmittance from the Planetary Spectrum Generator. "
                 "Enable 'Show wavelengths between bands' above to also query the gaps "
                 "between bands."
+            )
+            csv_download_button(
+                pd.DataFrame(
+                    {
+                        "wavelength_um": etc_result["telluric_wave_um"],
+                        "transmittance": etc_result["telluric_trans"],
+                    }
+                ),
+                f"{etc_instrument}_telluric_transmittance.csv",
+                "telluric_csv",
+                label="Download telluric CSV",
             )
         else:
             st.info(
@@ -1110,6 +1207,24 @@ with tab_slit:
                         "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
                         "θ_tot = √(θ_seeing² + θ_diff²)."
                     )
+            _slit = etc_result["slit_result"]
+            _slit_export = {
+                "wavelength_um": etc_result["wl_grid_um"],
+                "slit_throughput": _slit["throughput"],
+                "slit_transmission": _slit["slit_transmission"],
+                "theta_diff_arcsec": _slit["theta_diff_arcsec"],
+                "theta_tot_arcsec": _slit["theta_tot_arcsec"],
+            }
+            if _slit.get("strehl") is not None:
+                _slit_export["strehl"] = _slit["strehl"]
+            if _slit.get("theta_seeing_arcsec") is not None:
+                _slit_export["theta_seeing_arcsec"] = _slit["theta_seeing_arcsec"]
+            csv_download_button(
+                pd.DataFrame(_slit_export),
+                f"{etc_instrument}_slit_throughput.csv",
+                "slit_csv",
+                label="Download slit throughput CSV",
+            )
         else:
             st.info(
                 "Wavelength-dependent slit throughput is disabled (or this instrument "
@@ -1120,7 +1235,8 @@ with tab_slit:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
 with tab_readme:
-    st.markdown("""
+    st.markdown(
+    """
     ## Readme
     This ETC (Exposure Time Calculator) allows you to simulate the expected signal, noise, and SNR for a given astronomical observation setup.
     - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.
@@ -1131,4 +1247,8 @@ with tab_readme:
     - **Telluric Tab:** Displays the PSG atmospheric transmittance model (enable 'Apply PSG telluric model' in the ETC controls). Toggle 'Show wavelengths between bands' to also query the gaps between bands.
     - **Slit Throughput Tab:** Displays the wavelength-dependent slit throughput model (diffraction + seeing for natural-seeing instruments; diffraction x Strehl for AO-fed instruments) applied in place of the static 'Slit' row of the throughput sheet.
     - **Readme Tab:** Provides this information.
-    """)
+
+    Each plot tab has a 'Download ... CSV' button that exports the plotted data
+    (e.g. predicted flux, signal, noise components, SNR) as a CSV table.
+    """
+    )
