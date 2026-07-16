@@ -302,10 +302,23 @@ with _etc_expander_cols2[1].expander("Wavelength grid"):
         "Wavelength grid points", value=4000, min_value=500, max_value=40000, step=500
     )
 
+# Master state shared by the two "Apply PSG telluric model" toggles (one in the ETC controls below, one in the Telluric tab).
+# Both widgets read from and write to this key via callbacks so they always stay in sync.
+if "telluric_enabled" not in st.session_state:
+    st.session_state["telluric_enabled"] = False
+
+def _sync_telluric_from_controls():
+    st.session_state["telluric_enabled"] = st.session_state["use_telluric_controls"]
+
+def _sync_telluric_from_tab():
+    st.session_state["telluric_enabled"] = st.session_state["use_telluric_tab"]
+
 with etc_box.expander("PSG telluric parameters"):
+    st.session_state["use_telluric_controls"] = st.session_state["telluric_enabled"]
     use_telluric = st.checkbox(
         "Apply PSG telluric model",
-        value=False,
+        key="use_telluric_controls",
+        on_change=_sync_telluric_from_controls,
         help="Query the Planetary Spectrum Generator for atmospheric transmittance (requires network access; may be slow).",
     )
     st.caption(
@@ -949,6 +962,16 @@ with tab_spectrum:
 # The telluric "between bands" toggle lives in the Telluric tab but must be read
 # before the ETC pipeline runs so it can drive the PSG query.
 with tab_telluric:
+    st.session_state["use_telluric_tab"] = st.session_state["telluric_enabled"]
+    st.checkbox(
+        "Apply PSG telluric model",
+        key="use_telluric_tab",
+        on_change=_sync_telluric_from_tab,
+        help=(
+            "Enable/disable the PSG telluric model. Synced with the "
+            "'Apply PSG telluric model' toggle in the ETC controls."
+        ),
+    )
     show_between_bands_telluric = st.checkbox(
         "Show wavelengths between bands",
         value=False,
