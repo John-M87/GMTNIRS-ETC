@@ -14,7 +14,10 @@ from GMTNIRS_ETC.file_handling import (
     load_instrument_registry as _load_instrument_registry,
     load_instrument_config as _load_instrument_config,
 )
-from GMTNIRS_ETC.photometry_utils import calculate_flux_for_magnitudes_array
+from GMTNIRS_ETC.photometry_utils import (
+    build_composite_spectrum,
+    calculate_flux_for_magnitudes_array,
+)
 from GMTNIRS_ETC.plotting import (
     build_etc_figure,
     build_noise_components_figure,
@@ -483,6 +486,106 @@ norm_scalar = postproc_box.number_input(
     help="Multiply the final flux by this scalar (e.g. to match a data spectrum's flux level).",
 )
 
+# ---------------------------------------------------------------------------
+# Main controls - additional model components (composite spectrum)
+# ---------------------------------------------------------------------------
+# The main model above acts as the base component; each additional component is
+# offset from it by a contrast (delta-mag) in the ETC magnitude reference band.
+if "extra_component_ids" not in st.session_state:
+    st.session_state["extra_component_ids"] = []
+    st.session_state["next_component_id"] = 2
+
+components_box = model_box.expander("Additional model components")
+extra_components = []
+with components_box:
+    st.caption(
+        "Combine multiple model spectra into one composite. The model above is the "
+        f"base component: the magnitude range applies to it in the {etc_anchor_band} "
+        "band. Each added component is offset by a contrast (\u0394mag) in the same band "
+        "(positive = fainter)."
+    )
+    if st.button("Add component", key="add_component"):
+        st.session_state["extra_component_ids"].append(st.session_state["next_component_id"])
+        st.session_state["next_component_id"] += 1
+
+    for comp_id in list(st.session_state["extra_component_ids"]):
+        st.divider()
+        _hdr_cols = st.columns([3, 1])
+        _hdr_cols[0].markdown(f"**Component {comp_id}**")
+        if _hdr_cols[1].button("Remove", key=f"remove_component_{comp_id}"):
+            st.session_state["extra_component_ids"].remove(comp_id)
+            st.rerun()
+
+        comp_model = st.selectbox(
+            "Model grid",
+            options=["PHOENIX", "Sonora-Bobcat 2021"],
+            index=1,
+            key=f"comp_model_{comp_id}",
+        )
+        if comp_model == "PHOENIX":
+            _c_teff_pts, _c_logg_pts, _c_z_pts = (
+                PHOENIX_TEFF_POINTS, PHOENIX_LOGG_POINTS, PHOENIX_METALLICITY_POINTS,
+            )
+            _c_def_teff, _c_def_logg, _c_def_z = 3000, 5.0, 0.0
+        else:
+            _c_teff_pts, _c_logg_pts, _c_z_pts = (
+                SONORA_TEFF_POINTS, SONORA_LOGG_POINTS, SONORA_METALLICITY_POINTS,
+            )
+            _c_def_teff, _c_def_logg, _c_def_z = 1000, 5.0, 0.0
+
+        _c_param_cols = st.columns(3)
+        comp_teff = _c_param_cols[0].selectbox(
+            "Teff (K)", options=list(_c_teff_pts),
+            index=_closest_index(_c_teff_pts, _c_def_teff), key=f"comp_teff_{comp_id}",
+        )
+        comp_logg = _c_param_cols[1].selectbox(
+            "log g", options=list(_c_logg_pts),
+            index=_closest_index(_c_logg_pts, _c_def_logg), key=f"comp_logg_{comp_id}",
+        )
+        comp_z = _c_param_cols[2].selectbox(
+            "[M/H]", options=list(_c_z_pts),
+            index=_closest_index(_c_z_pts, _c_def_z), key=f"comp_z_{comp_id}",
+        )
+        comp_contrast = st.number_input(
+            f"Contrast \u0394mag ({etc_anchor_band} band)",
+            value=5.0,
+            step=0.25,
+            format="%.2f",
+            key=f"comp_contrast_{comp_id}",
+            help="Magnitude difference relative to the base component in the magnitude reference band; positive = fainter.",
+        )
+        _c_pp_cols = st.columns(4)
+        comp_vsini = _c_pp_cols[0].number_input(
+            "v sin i (km/s)", min_value=0.0, max_value=200.0, value=0.0, step=1.0,
+            key=f"comp_vsini_{comp_id}",
+        )
+        comp_u1 = _c_pp_cols[1].number_input(
+            "u\u2081", min_value=0.0, max_value=1.0, value=0.0, step=0.05,
+            key=f"comp_u1_{comp_id}",
+        )
+        comp_u2 = _c_pp_cols[2].number_input(
+            "u\u2082", min_value=0.0, max_value=1.0, value=0.0, step=0.05,
+            key=f"comp_u2_{comp_id}",
+        )
+        comp_rv = _c_pp_cols[3].number_input(
+            "RV (km/s)", min_value=-500.0, max_value=500.0, value=0.0, step=1.0,
+            key=f"comp_rv_{comp_id}",
+        )
+        extra_components.append(
+            {
+                "id": comp_id,
+                "model": comp_model,
+                "teff": int(comp_teff),
+                "logg": float(comp_logg),
+                "metallicity": float(comp_z),
+                "contrast": float(comp_contrast),
+                "vsini": float(comp_vsini),
+                "u1": float(comp_u1),
+                "u2": float(comp_u2),
+                "rv": float(comp_rv),
+            }
+        )
+
 # Load & plot spectrum
 @st.cache_resource(show_spinner="Loading spectrum…")
 def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download):
@@ -505,24 +608,42 @@ def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download)
         #download=download,
     )
 
+def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val):
+    """Apply rotational broadening + RV shift with explicit per-component values."""
+    processed_spec = spectrum
+    if vsini_val > 0.0:
+        try:
+            processed_spec = processed_spec.rotationally_broaden(vsini_val, u1=u1_val, u2=u2_val)
+        except Exception as exc:
+            st.warning(f"Rotational broadening failed: {exc}")
+    if rv_val != 0.0:
+        try:
+            processed_spec = processed_spec.rv_shift(rv_val)
+        except Exception as exc:
+            st.warning(f"RV shift failed: {exc}")
+    return processed_spec
+
 def apply_post_processing(spectrum):
     """Apply the shared post-processing chain (rotational broadening + RV shift).
 
     The same processing is used for the spectrum shown in the Spectrum tab and
     for the spectrum fed into the ETC pipeline, so the two stay consistent.
     """
-    processed_spec = spectrum
-    if vsini > 0.0:
-        try:
-            processed_spec = processed_spec.rotationally_broaden(vsini, u1=u1, u2=u2)
-        except Exception as exc:
-            st.warning(f"Rotational broadening failed: {exc}")
-    if rv != 0.0:
-        try:
-            processed_spec = processed_spec.rv_shift(rv)
-        except Exception as exc:
-            st.warning(f"RV shift failed: {exc}")
-    return processed_spec
+    return apply_component_post_processing(spectrum, vsini, u1, u2, rv)
+
+def load_processed_components(wl_lo_angstrom, wl_hi_angstrom):
+    """Load and post-process each additional component over the given range."""
+    comp_spectra = []
+    for comp in extra_components:
+        cspec = load_spectrum(
+            comp["model"], comp["teff"], comp["logg"], comp["metallicity"],
+            wl_lo_angstrom, wl_hi_angstrom, download,
+        )
+        cspec = apply_component_post_processing(
+            cspec, comp["vsini"], comp["u1"], comp["u2"], comp["rv"]
+        )
+        comp_spectra.append(cspec)
+    return comp_spectra
 
 if wl_lo >= wl_hi:
     st.error("Min wavelength must be less than Max wavelength.")
@@ -552,19 +673,57 @@ if flux.size == 0:
 # of the dashboard stay consistent.
 processed = apply_post_processing(spec)
 
+# Composite spectrum: combine the base model with the additional components.
+# Each component is anchored in the magnitude reference band (base at delta-mag 0,
+# companions at their contrast), so after compositing the flux is in anchored
+# zero-point units rather than the raw model units.
+composite_active = False
+composite_display_components = []
+if extra_components:
+    try:
+        comp_spectra = [processed] + load_processed_components(wl_lo, wl_hi)
+        contrasts = [0.0] + [comp["contrast"] for comp in extra_components]
+        composite, anchored_components = build_composite_spectrum(
+            comp_spectra, contrasts, anchor_band=etc_anchor_band, return_components=True
+        )
+        composite_display_components = [
+            (
+                f"Base: {model_choice} {teff} K  \u0394m=0",
+                anchored_components[0],
+            )
+        ] + [
+            (
+                f"Comp {comp['id']}: {comp['model']} {comp['teff']} K  \u0394m={comp['contrast']:+.2f}",
+                aspec,
+            )
+            for comp, aspec in zip(extra_components, anchored_components[1:])
+        ]
+        processed = composite
+        composite_active = True
+    except Exception as exc:
+        st.warning(f"Could not build composite spectrum: {exc}. Showing the base model only.")
+
 wavelength = processed.wavelength.value
 flux = processed.flux.value
 
 # 3. Normalize
+display_flux_scale = 1.0  # combined normalize/scalar factor, reused by component overlays
 if normalize:
     peak = np.nanmax(flux)
     if peak != 0:
         flux = flux / peak
+        display_flux_scale /= peak
 
 # 4. Normalization scalar
 flux = flux * norm_scalar
+display_flux_scale *= norm_scalar
 
-flux_label = "Normalized Flux" if normalize else f"Flux ({spec.flux.unit})"
+if normalize:
+    flux_label = "Normalized Flux"
+elif composite_active:
+    flux_label = f"Flux (anchored: {etc_anchor_band} = 0 mag + \u0394mag)"
+else:
+    flux_label = f"Flux ({spec.flux.unit})"
 
 # ---------------------------------------------------------------------------
 # ETC pipeline helpers (Signal / Noise / SNR) - mirrors notebooks/testfive.ipynb
@@ -734,12 +893,28 @@ def compute_etc(include_between_bands=False):
     )
     etc_spec = apply_post_processing(etc_spec)
 
+    # Composite: combine the base model with the additional components over the
+    # ETC wavelength span. The composite is already anchored (base at delta-mag 0,
+    # companions at their contrasts), so the flux calculation skips re-anchoring
+    # and the magnitude range sweeps the base component's magnitude.
+    pre_anchored = False
+    if extra_components:
+        comp_spectra = [etc_spec] + load_processed_components(
+            etc_wl_lo_um * 1e4, etc_wl_hi_um * 1e4
+        )
+        contrasts = [0.0] + [comp["contrast"] for comp in extra_components]
+        etc_spec = build_composite_spectrum(
+            comp_spectra, contrasts, anchor_band=etc_anchor_band
+        )
+        pre_anchored = True
+
     flux_wl = calculate_flux_for_magnitudes_array(
         synth_spec=etc_spec,
         bands=band_info_dict,
         mag_range=magnitude_array,
         anchor_band=etc_anchor_band,
         wavelengths=wl_grid_um,
+        pre_anchored=pre_anchored,
     )
 
     # Exposure bookkeeping. In per-band mode every band/channel gets its own
@@ -887,7 +1062,11 @@ with tab_spectrum:
             x=wavelength,
             y=spectrum_flux,
             mode="lines",
-            name=f"Teff={teff} K  log g={logg}  [M/H]={metallicity}  vsini={vsini:.0f}  RV={rv:+.0f} km/s",
+            name=(
+                f"Composite ({1 + len(extra_components)} components)"
+                if composite_active
+                else f"Teff={teff} K  log g={logg}  [M/H]={metallicity}  vsini={vsini:.0f}  RV={rv:+.0f} km/s"
+            ),
             line=dict(color="#f77f00", width=1.5),
             hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra></extra>",
         )
@@ -912,6 +1091,27 @@ with tab_spectrum:
         key="spectrum_log_y",
         help="Plot the flux axis on a logarithmic scale.",
     )
+
+    if composite_active and composite_display_components:
+        show_components_overlay = st.checkbox(
+            "Show individual components",
+            value=False,
+            key="spectrum_show_components",
+            help="Overlay each anchored model component alongside the composite.",
+        )
+        if show_components_overlay:
+            for _label, _comp_spec in composite_display_components:
+                fig.add_trace(
+                    go.Scatter(
+                        x=_comp_spec.wavelength.value,
+                        y=_comp_spec.flux.value * display_flux_scale,
+                        mode="lines",
+                        name=_label,
+                        line=dict(width=1),
+                        opacity=0.65,
+                        hovertemplate="\u03bb = %{x:.4f} \u00c5<br>Flux = %{y:.4g}<extra>" + _label + "</extra>",
+                    )
+                )
 
     fig.update_layout(
         title=dict(

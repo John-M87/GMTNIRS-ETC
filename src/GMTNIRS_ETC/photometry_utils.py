@@ -84,6 +84,77 @@ def scale_spectrum_to_magnitude(synth_spec, band='V', mag=0.0):
     scaled_synth_spec = synth_spec.__class__(synth_spec * (f0_lambda / f_lambda) * magnitude_scale)
     return scaled_synth_spec
 
+def build_composite_spectrum(spectra, contrasts, anchor_band="K", return_components=False):
+    """
+    Combine multiple model spectra into a single composite spectrum.
+
+    Each component is anchored to ``anchor_band`` at a magnitude equal to its
+    ``contrast`` (the first component is the base and should have contrast 0),
+    resampled onto the base component's wavelength grid, and summed. Anchoring
+    scales every component into the same zero-point flux units (numerically
+    erg/s/cm^2/um), so the flux values can be summed directly even when the
+    components come from different model grids. A downstream magnitude sweep
+    (multiplying by ``10**(-0.4*m)``) then moves the *base* component's
+    magnitude while the contrasts stay fixed.
+
+    Parameters
+    ----------
+    spectra : list of Spectrum1D-like
+        The component spectra (already post-processed). The first entry is the
+        base component.
+    contrasts : list of float
+        Magnitude offset in ``anchor_band`` for each component relative to the
+        base (positive = fainter). The first entry should be 0.
+    anchor_band : str, optional
+        Photometric band used for anchoring (default ``"K"``). Must be a band
+        recognised by :func:`scale_spectrum_to_magnitude` (U, B, V, R, I, J, H, K/Ks).
+    return_components : bool, optional
+        When True, also return the list of anchored components resampled onto
+        the composite wavelength grid (default False).
+
+    Returns
+    -------
+    Spectrum1D
+        The composite spectrum on the base component's wavelength grid. When
+        ``return_components`` is True, returns ``(composite, components)``.
+    """
+    if len(spectra) != len(contrasts):
+        raise ValueError("`spectra` and `contrasts` must have the same length.")
+    if not spectra:
+        raise ValueError("At least one component spectrum is required.")
+
+    anchored = []
+    for i, (spec, contrast) in enumerate(zip(spectra, contrasts)):
+        scaled = scale_spectrum_to_magnitude(synth_spec=spec, band=anchor_band, mag=float(contrast))
+        if not np.any(np.isfinite(scaled.flux.value)):
+            raise ValueError(
+                f"Component {i + 1} could not be anchored to the {anchor_band} band; "
+                "its wavelength range may not cover that band."
+            )
+        anchored.append(scaled)
+
+    base = anchored[0]
+    base_axis = base.spectral_axis
+    flux_unit = base.flux.unit
+
+    # Sum the *values*: after anchoring, every component is numerically in the
+    # same zero-point units regardless of its formal flux unit, so a unit
+    # conversion here would be wrong (f_lambda vs f_nu units are not directly
+    # convertible without a spectral equivalency anyway).
+    component_fluxes = [np.nan_to_num(base.flux.value.astype(float), nan=0.0)]
+    for comp in anchored[1:]:
+        resampled = LinInterpResampler(comp, base_axis)
+        component_fluxes.append(np.nan_to_num(resampled.flux.value.astype(float), nan=0.0))
+
+    total_flux = np.sum(component_fluxes, axis=0)
+    composite = Spectrum1D(spectral_axis=base_axis, flux=total_flux * flux_unit)
+    if return_components:
+        components = [
+            Spectrum1D(spectral_axis=base_axis, flux=f * flux_unit) for f in component_fluxes
+        ]
+        return composite, components
+    return composite
+
 def generate_photometry(synth_spec, bands, mags):
     phot_list = []
     for band, mag in zip(bands, mags):
@@ -145,6 +216,7 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
                                   anchor_band: str="K",
                                   band_centers_only: bool=False,
                                   wavelengths=None,
+                                  pre_anchored: bool=False,
                                   verbose: bool=False) -> np.ndarray:
     """
     Calculate the flux values for a given spectrum over an array of magnitudes for each band and return it as a numpy array
@@ -175,6 +247,10 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
         The set of wavelengths at which to return the flux when ``band_centers_only`` is False.
         Plain arrays are assumed to be in microns; astropy Quantities are converted automatically.
         Required when ``band_centers_only`` is False.
+    pre_anchored : bool, optional
+        When True, ``synth_spec`` is assumed to already be anchored to ``anchor_band`` at
+        magnitude 0 (e.g. a composite from :func:`build_composite_spectrum`) and the
+        internal anchoring step is skipped (default False).
     verbose : bool, optional
         A boolean indicating whether to print detailed information during the calculation (default value is False)
 
@@ -190,7 +266,9 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
         # then follows from the model SED (not from re-scaling each band to ``mag``).
         mag_arr = np.asarray(mag_range, dtype=float)
         mag_scale = 10.0 ** (-0.4 * mag_arr)  # (n_mags,)
-        phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=anchor_band, mag=0.0)
+        phot = synth_spec if pre_anchored else scale_spectrum_to_magnitude(
+            synth_spec=synth_spec, band=anchor_band, mag=0.0
+        )
 
         flux_df = np.zeros((len(mag_range), len(bands)))
         for band in bands.keys():
@@ -231,8 +309,10 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
     # Anchor the entire spectrum to a single band's magnitude. The whole model SED is
     # scaled by one factor (so the anchor band matches the requested magnitude); every
     # other band's flux then follows from the model rather than being independently
-    # rescaled to the same magnitude.
-    phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=anchor_band, mag=0.0)
+    # rescaled to the same magnitude. Pre-anchored composites skip this step.
+    phot = synth_spec if pre_anchored else scale_spectrum_to_magnitude(
+        synth_spec=synth_spec, band=anchor_band, mag=0.0
+    )
     spec_wl = phot.wavelength.to(u.angstrom).value
     spec_flux = phot.flux.value
 
