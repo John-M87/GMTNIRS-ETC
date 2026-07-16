@@ -893,13 +893,25 @@ with tab_spectrum:
             annotation=dict(font=dict(color=color, size=14)),
         )
 
+    spectrum_log_y = st.checkbox(
+        "Log scale (y-axis)",
+        value=False,
+        key="spectrum_log_y",
+        help="Plot the flux axis on a logarithmic scale.",
+    )
+
     fig.update_layout(
         title=dict(
             text=f"{model_choice}  |  Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}",
             font=dict(size=16),
         ),
         xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title=flux_label, showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(
+            title=flux_label,
+            type="log" if spectrum_log_y else "linear",
+            showgrid=True,
+            gridcolor="#2e2e2e",
+        ),
         template="plotly_dark",
         hovermode="x unified",
         height=520,
@@ -986,6 +998,12 @@ def csv_download_button(df, filename, key, label="Download CSV"):
 
 with tab_signal:
     if etc_result is not None:
+        signal_log_y = st.checkbox(
+            "Log scale (y-axis)",
+            value=False,
+            key="signal_log_y",
+            help="Plot the signal axis on a logarithmic scale.",
+        )
         st.plotly_chart(
             build_etc_figure(
                 etc_result["wl_grid_um"], etc_result["signal"],
@@ -993,6 +1011,7 @@ with tab_signal:
                 etc_result["band_info_dict"], "Signal (e⁻)",
                 f"Signal vs Wavelength  |  {etc_title_suffix}",
                 mag_label=f"{etc_result['anchor_band']}-mag",
+                log_y=signal_log_y,
             ),
             width='stretch',
             key="signal_chart",
@@ -1019,6 +1038,12 @@ with tab_signal:
 
 with tab_noise:
     if etc_result is not None:
+        noise_log_y = st.checkbox(
+            "Log scale (y-axis)",
+            value=False,
+            key="noise_log_y",
+            help="Plot the noise axis on a logarithmic scale.",
+        )
         show_noise_components = st.checkbox(
             "Show individual noise components",
             value=False,
@@ -1047,6 +1072,7 @@ with tab_noise:
                     },
                     etc_result["band_info_dict"],
                     f"Noise components @ {noise_mag_label} = {mag_array[mag_idx]:.2f}  |  {etc_title_suffix}",
+                    log_y=noise_log_y,
                 ),
                 width='stretch',
                 key="noise_components_chart",
@@ -1059,6 +1085,7 @@ with tab_noise:
                     etc_result["band_info_dict"], "Noise (e⁻)",
                     f"Noise vs Wavelength  |  {etc_title_suffix}",
                     mag_label=f"{etc_result['anchor_band']}-mag",
+                    log_y=noise_log_y,
                 ),
                 width='stretch',
                 key="noise_chart",
@@ -1087,6 +1114,12 @@ with tab_noise:
 
 with tab_snr:
     if etc_result is not None:
+        snr_log_y = st.checkbox(
+            "Log scale (y-axis)",
+            value=False,
+            key="snr_log_y",
+            help="Plot the SNR axis on a logarithmic scale.",
+        )
         st.plotly_chart(
             build_etc_figure(
                 etc_result["wl_grid_um"], etc_result["snr"],
@@ -1094,6 +1127,7 @@ with tab_snr:
                 etc_result["band_info_dict"], "SNR",
                 f"SNR vs Wavelength  |  {etc_title_suffix}",
                 mag_label=f"{etc_result['anchor_band']}-mag",
+                log_y=snr_log_y,
             ),
             width='stretch',
             key="snr_chart",
@@ -1112,12 +1146,19 @@ with tab_snr:
 
 with tab_snr_mag:
     if etc_result is not None:
+        snr_mag_log_y = st.checkbox(
+            "Log scale (y-axis)",
+            value=True,
+            key="snr_mag_log_y",
+            help="Plot the SNR axis on a logarithmic scale.",
+        )
         st.plotly_chart(
             build_snr_vs_mag_figure(
                 etc_result["magnitude_array"], etc_result["snr_per_band"],
                 etc_result["band_info_dict"],
                 f"SNR vs Magnitude  |  {etc_title_suffix}",
                 mag_label=f"{etc_result['anchor_band']}-mag",
+                log_y=snr_mag_log_y,
             ),
             width='stretch',
             key="snr_mag_chart",
@@ -1142,12 +1183,19 @@ with tab_snr_mag:
 with tab_telluric:
     if etc_result is not None:
         if etc_result["telluric_wave_um"] is not None:
+            telluric_log_y = st.checkbox(
+                "Log scale (y-axis)",
+                value=False,
+                key="telluric_log_y",
+                help="Plot the transmittance axis on a logarithmic scale.",
+            )
             st.plotly_chart(
                 build_telluric_figure(
                     etc_result["telluric_wave_um"],
                     etc_result["telluric_trans"],
                     etc_result["band_info_dict"],
                     f"PSG Telluric Transmittance  |  {etc_instrument}",
+                    log_y=telluric_log_y,
                 ),
                 width='stretch',
                 key="telluric_chart",
@@ -1180,12 +1228,19 @@ with tab_slit:
     if etc_result is not None:
         if etc_result["slit_result"] is not None:
             slit_mode_label = slit_info.get("mode", "seeing") if slit_info else "?"
+            slit_log_y = st.checkbox(
+                "Log scale (y-axis)",
+                value=False,
+                key="slit_log_y",
+                help="Plot the throughput axis on a logarithmic scale.",
+            )
             st.plotly_chart(
                 build_slit_throughput_figure(
                     etc_result["wl_grid_um"],
                     etc_result["slit_result"],
                     etc_result["band_info_dict"],
                     f"Slit Throughput ({slit_mode_label} mode)  |  {etc_instrument}",
+                    log_y=slit_log_y,
                 ),
                 width='stretch',
                 key="slit_chart",

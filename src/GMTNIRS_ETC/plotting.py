@@ -4,7 +4,15 @@ from __future__ import annotations
 import numpy as np
 import plotly.graph_objects as go
 
-def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_info_dict, ylabel, title, mag_label="mag"):
+def build_etc_figure(wl_grid_um,
+                     values,
+                     magnitude_array,
+                     mags_to_plot,
+                     band_info_dict,
+                     ylabel,
+                     title,
+                     mag_label="mag",
+                     log_y=False):
     """Build a notebook-style plotly figure of an ETC quantity vs wavelength."""
     etc_fig = go.Figure()
     for mag in mags_to_plot:
@@ -32,8 +40,7 @@ def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_inf
     etc_fig.update_layout(
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        #yaxis=dict(title=ylabel, type="log", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title=ylabel, showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title=ylabel, type="log" if log_y else "linear", showgrid=True, gridcolor="#2e2e2e"),
         template="plotly_dark",
         hovermode="x unified",
         height=560,
@@ -41,7 +48,12 @@ def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_inf
     )
     return etc_fig
 
-def build_noise_components_figure(wl_grid_um, total_noise, components, band_info_dict, title):
+def build_noise_components_figure(wl_grid_um,
+                                  total_noise,
+                                  components,
+                                  band_info_dict,
+                                  title,
+                                  log_y=False):
     """Plot total noise and each individual noise component vs wavelength (one magnitude)."""
     noise_fig = go.Figure()
     noise_fig.add_trace(
@@ -86,8 +98,7 @@ def build_noise_components_figure(wl_grid_um, total_noise, components, band_info
     noise_fig.update_layout(
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        #yaxis=dict(title="Noise (e⁻)", type="log", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title="Noise (e⁻)", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title="Noise (e⁻)", type="log" if log_y else "linear", showgrid=True, gridcolor="#2e2e2e"),
         template="plotly_dark",
         hovermode="x unified",
         height=560,
@@ -95,7 +106,11 @@ def build_noise_components_figure(wl_grid_um, total_noise, components, band_info
     )
     return noise_fig
 
-def build_slit_throughput_figure(wl_grid_um, slit_result, band_info_dict, title):
+def build_slit_throughput_figure(wl_grid_um,
+                                 slit_result,
+                                 band_info_dict,
+                                 title,
+                                 log_y=False):
     """Plot the wavelength-dependent slit throughput and its components.
 
     ``slit_result`` is the dict returned by
@@ -170,7 +185,13 @@ def build_slit_throughput_figure(wl_grid_um, slit_result, band_info_dict, title)
     slit_fig.update_layout(
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title="Throughput fraction", range=[0, 1.05], showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(
+            title="Throughput fraction",
+            type="log" if log_y else "linear",
+            range=None if log_y else [0, 1.05],
+            showgrid=True,
+            gridcolor="#2e2e2e",
+        ),
         yaxis2=dict(title="Angular size (arcsec)", overlaying="y", side="right", showgrid=False),
         template="plotly_dark",
         hovermode="x unified",
@@ -179,7 +200,12 @@ def build_slit_throughput_figure(wl_grid_um, slit_result, band_info_dict, title)
     )
     return slit_fig
 
-def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title, mag_label="mag"):
+def build_snr_vs_mag_figure(magnitude_array,
+                            snr_per_band,
+                            band_info_dict,
+                            title,
+                            mag_label="mag",
+                            log_y=True):
     """Plot SNR as a function of magnitude, one curve per band (mirrors testfour.ipynb)."""
     snr_mag_fig = go.Figure()
     for bnd, info in band_info_dict.items():
@@ -200,7 +226,7 @@ def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title
     snr_mag_fig.update_layout(
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title=mag_label, showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(title="SNR", type="log", showgrid=True, gridcolor="#2e2e2e"),
+        yaxis=dict(title="SNR", type="log" if log_y else "linear", showgrid=True, gridcolor="#2e2e2e"),
         template="plotly_dark",
         hovermode="x unified",
         height=560,
@@ -208,7 +234,11 @@ def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title
     )
     return snr_mag_fig
 
-def build_telluric_figure(wave_um, transmittance, band_info_dict, title):
+def build_telluric_figure(wave_um,
+                          transmittance,
+                          band_info_dict,
+                          title,
+                          log_y=False):
     """Plot the PSG telluric transmittance model vs wavelength.
 
     ``wave_um`` and ``transmittance`` are 1-D arrays of the stitched telluric
@@ -241,7 +271,11 @@ def build_telluric_figure(wave_um, transmittance, band_info_dict, title):
         title=dict(text=title, font=dict(size=16)),
         xaxis=dict(title="Wavelength (μm)", showgrid=True, gridcolor="#2e2e2e"),
         yaxis=dict(
-            title="Transmittance", showgrid=True, gridcolor="#2e2e2e", range=[0, 1.05]
+            title="Transmittance",
+            type="log" if log_y else "linear",
+            showgrid=True,
+            gridcolor="#2e2e2e",
+            range=None if log_y else [0, 1.05],
         ),
         template="plotly_dark",
         hovermode="x unified",
