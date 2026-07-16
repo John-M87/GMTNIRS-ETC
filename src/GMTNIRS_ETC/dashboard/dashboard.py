@@ -249,7 +249,7 @@ with _etc_expander_cols[1].expander("Telescope & detector"):
         step=1e-9,
         format="%.3e",
     )
-    num_pixels = st.number_input("Number of pixels", value=5, min_value=1, step=1)
+    num_pixels = st.number_input("Number of pixels", value=15, min_value=1, step=1)
     read_noise_per_pixel = st.number_input(
         "Read noise (e⁻/pix/exposure)", value=5.0, min_value=0.0, step=0.5
     )

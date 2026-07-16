@@ -1,0 +1,18 @@
+﻿Object,Composition,J,J,H,H,K,K
+,,,,,,,
+Atmosphere,,T,0.95,T,0.95,T,0.95
+Primary,,R,0.85284,R,0.85284,R,0.85284
+Secondary,,R,0.92,R,0.92,R,0.92
+Tertiary,,R,0.95,R,0.95,R,0.95
+Camera,5 Lenses,T,0.95,T,0.95,T,0.95
+Pupil Stop,Nothing,T,0.98,T,0.98,T,0.98
+Slit,Nothing,T,0.4,T,0.4,T,0.4
+fold,Gold,R,0.99,R,0.99,R,0.99
+Achromat Collimator,2 lenses,T,0.96,T,0.96,T,0.96
+Immersion Grating,Multilayer,x,0.47,x,0.47,x,0.47
+H/K Dichroic,Multilayer,T,0.95,T,0.95,T,0.95
+Fold,Gold,x,0.99,x,0.99,x,0.99
+Fold,Gold,x,0.99,x,0.99,x,0.99
+VPH,Grating,T,0.47,T,0.47,T,0.47
+Camera,5 Lenses,x,0.95,x,0.95,x,0.95
+K Detector,AR/HgCdTe,A,0.8,A,0.8,A,0.8

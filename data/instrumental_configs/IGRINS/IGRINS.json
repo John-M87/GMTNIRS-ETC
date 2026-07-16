@@ -1,0 +1,44 @@
+{
+    "name": "IGRINS",
+    "throughput": "data/throughput_sheets/IGRINS/IGRINS_Throughput.csv",
+    "telescope_info": {
+        "telescope_temp_K": 275,
+        "telescope_area_cm2": 515000,
+        "telescope_etendue_cm2_sr": 1.34E-07
+    },
+    "slit_info": {
+        "mode": "diffraction",
+        "slit_width_arcsec": 0.060,
+        "telescope_diameter_m": 25.4,
+        "wavefront_error_nm": 185
+    },
+    "bands_info": {
+        "J": {
+            "wl_center_angstroms": 12300,
+            "color": "purple",
+            "wl_center_um": 1.23,
+            "wl_range_lo_um": 1.075,
+            "wl_range_hi_um": 1.350,
+            "R": 45000,
+            "emissivity": 0.24
+        },
+        "H": {
+            "wl_center_angstroms": 16300,
+            "color": "blue",
+            "wl_center_um": 1.63,
+            "wl_range_lo_um": 1.450,
+            "wl_range_hi_um": 1.826,
+            "R": 45000,
+            "emissivity": 0.24
+        },
+        "K": {
+            "wl_center_angstroms": 22000,
+            "color": "green",
+            "wl_center_um": 2.20,
+            "wl_range_lo_um": 1.930,
+            "wl_range_hi_um": 2.480,
+            "R": 45000,
+            "emissivity": 0.24
+        }
+    }
+}
