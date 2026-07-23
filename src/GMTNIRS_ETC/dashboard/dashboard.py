@@ -1211,11 +1211,11 @@ selected_band_ranges = {
     for bnd in etc_bands
 }
 
-tab_snr, tab_snr_mag, tab_spectrum, tab_signal, tab_noise, tab_telluric, tab_slit, tab_readme = st.tabs(
-    ["SNR", "SNR vs Mag", "Spectrum", "Signal", "Noise", "Telluric", "Slit Throughput", "Readme"]
+tab_snr, tab_snr_mag, tab_model, tab_signal, tab_noise, tab_telluric, tab_slit, tab_readme = st.tabs(
+    ["SNR", "SNR vs Mag", "Model", "Signal", "Noise", "Telluric", "Slit Throughput", "Readme"]
 )
 
-with tab_spectrum:
+with tab_model:
     show_between_bands_spectrum = st.checkbox(
         "Show wavelengths between bands",
         value=True,
