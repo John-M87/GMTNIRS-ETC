@@ -88,7 +88,7 @@ CUSTOM_CSV_HELP = (
 # ---------------------------------------------------------------------------
 # The list of instruments and their per-band / telescope parameters are read from
 # the instrumental-config registry and the per-instrument JSON files under
-# data/instrumental_configs/ (see gollumstreamlit.file_handling). The loaders are
+# data/instrumental_configs/ (see GMTNIRS_ETC.file_handling). The loaders are
 # wrapped here with Streamlit caching for the dashboard.
 load_instrument_registry = st.cache_data(show_spinner=False)(_load_instrument_registry)
 load_instrument_config = st.cache_data(show_spinner=False)(_load_instrument_config)
