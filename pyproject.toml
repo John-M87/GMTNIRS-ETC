@@ -6,6 +6,21 @@ build-backend = "setuptools.build_meta"
 name = "GMTNIRS_ETC"
 version = "0.1.0"
 requires-python = ">=3.9"
+dependencies = [
+    "gollum>=0.4.3",
+    "muler>=0.5.6",
+    "tynt",
+    "specutils",
+    "numpy",
+    "pandas",
+    "scipy",
+    "astropy",
+    "astroquery",
+    "matplotlib",
+    "plotly",
+    "streamlit",
+    "requests",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
