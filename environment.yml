@@ -1,0 +1,40 @@
+# Conda environment for GMTNIRS_ETC.
+#
+# Create and activate with:
+#     conda env create -f environment.yml
+#     conda activate gmtnirs-etc
+#
+# Update an existing environment after pulling changes with:
+#     conda env update -f environment.yml --prune
+#
+# The package itself is installed in editable mode (pip -e .) because the
+# PSG templates and instrument configs are read from the repo's data/ folder.
+name: gmtnirs-etc
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  # Core scientific stack
+  - numpy
+  - pandas
+  - scipy
+  - astropy
+  - astroquery
+  - specutils
+  # Plotting / dashboard
+  - matplotlib
+  - plotly
+  - streamlit
+  # PSG interface
+  - requests
+  # Notebooks
+  - jupyterlab
+  - ipykernel
+  - pip:
+      # Not available on conda-forge
+      - gollum>=0.4.3
+      - muler>=0.5.6
+      - tynt
+      # This package (editable install from the repo root)
+      - -e .
