@@ -36,6 +36,7 @@ from GMTNIRS_ETC.dashboard.labels import (
 )
 from GMTNIRS_ETC.dashboard.panels.etc_panel import EtcExpanders, EtcPanel, render_etc_panel
 from GMTNIRS_ETC.dashboard.panels.model_panel import ModelPanel, render_model_panel
+from GMTNIRS_ETC.dashboard.summary import render_summary
 from GMTNIRS_ETC.dashboard.tabs.common import DashboardContext
 from GMTNIRS_ETC.dashboard.tabs.etc_tabs import (
     render_noise_tab,
@@ -81,7 +82,8 @@ class PageLayout:
     etc_header: DeltaGenerator  # sidebar "Instrument": instrument / bands
     etc_expanders: EtcExpanders  # magnitude range, exposure, PSG telluric, slit throughput, telescope & detector, wavelength grid
     model_display_box: DeltaGenerator  # sidebar "Advanced": model wavelength range + normalise
-    messages: DeltaGenerator  # page-level errors, warnings and infos, above the tabs
+    messages: DeltaGenerator  # page-level errors, warnings and infos, above the summary
+    summary: DeltaGenerator  # run summary and per-band SNR cards, above the tabs
     # Creates the tabs in their reserved slot and returns them. Called only once the
     # page is known to render (after the early st.stop() checks), so a stopped page shows no empty tabs.
     open_tabs: Callable[[], Tabs]
@@ -97,7 +99,8 @@ def build_page_layout() -> PageLayout:
 
     Every input that changes the calculation lives in the sidebar, in the order
     a user answers the questions (target, instrument, observation, conditions,
-    then rarely changed settings); the main area holds the messages and tabs.
+    then rarely changed settings); the main area holds the messages, the run
+    summary and the tabs.
     """
     sidebar = st.sidebar
 
@@ -124,6 +127,7 @@ def build_page_layout() -> PageLayout:
     model_display_box = sidebar.expander("Model display range")
 
     messages = st.container()
+    summary = st.container()
     tabs_slot = st.container()
     tab_labels = {
         "snr": "SNR",
@@ -155,6 +159,7 @@ def build_page_layout() -> PageLayout:
         ),
         model_display_box=model_display_box,
         messages=messages,
+        summary=summary,
         open_tabs=open_tabs,
     )
 
@@ -303,6 +308,14 @@ def main():
     # The Telluric tab's checkbox changes the ETC computation, so it is drawn before the ETC runs.
     render_telluric_controls(tabs.telluric)
     result, error = run_etc_safely(etc.config, model)
+    render_summary(
+        layout.summary,
+        result,
+        etc.config,
+        instrument_name=etc.instrument_name,
+        model_label=model.base.label,
+        n_components=len(model.components),
+    )
 
     ctx = DashboardContext(
         instrument_name=etc.instrument_name,

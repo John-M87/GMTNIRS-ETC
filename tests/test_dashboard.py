@@ -65,6 +65,15 @@ def spectrum_trace_names(at):
     raise AssertionError("spectrum chart not found")
 
 
+def snr_cards(at):
+    """The summary's per-band SNR cards (the Model tab has metrics of its own)."""
+    return [m for m in at.metric if m.label.endswith(" SNR")]
+
+
+def card_values(at):
+    return [float(m.value.replace(",", "")) for m in snr_cards(at)]
+
+
 def add_component(at):
     at.button(key="add_component").click().run()
     return at
@@ -75,6 +84,23 @@ def test_default_render():
     assert_no_errors(at)
     assert len(at.get("plotly_chart")) == 6
     assert not at.warning
+    # One SNR card per band; a single magnitude needs no summary slider.
+    assert [m.label for m in snr_cards(at)] == [f"{b} SNR" for b in ("J", "H", "K", "L1", "L2", "M")]
+    assert not at.select_slider
+
+
+def test_summary_slider_picks_magnitude_for_cards():
+    at = run_app()
+    max_mag = next(ni for ni in at.sidebar.number_input if ni.label == "Max K-band magnitude")
+    max_mag.set_value(16.0).run()
+    assert_no_errors(at)
+    slider = at.select_slider[0]
+    assert slider.value == "14.00"
+    bright = card_values(at)
+    slider.set_value("16.00").run()
+    assert_no_errors(at)
+    faint = card_values(at)
+    assert all(f < b for f, b in zip(faint, bright, strict=True))
 
 
 def test_add_component_and_show_components():
@@ -100,8 +126,9 @@ def test_no_bands_selected():
     assert not at.exception
     errors = [e.value for e in at.error]
     assert errors == [NO_BANDS_ERROR] * ETC_TAB_COUNT
-    # The Model tab still renders its chart.
+    # The Model tab still renders its chart; the failed run shows no summary cards.
     assert len(at.get("plotly_chart")) == 1
+    assert not snr_cards(at)
 
 
 def test_unexpected_etc_error(monkeypatch):

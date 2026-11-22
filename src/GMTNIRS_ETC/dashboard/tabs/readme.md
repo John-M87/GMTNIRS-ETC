@@ -3,6 +3,8 @@ This ETC (Exposure Time Calculator) allows you to simulate the expected signal, 
 
 Every input that changes the calculation is in the sidebar, in five sections: **Target** (model, magnitude and reference band, post-processing, additional components), **Instrument** (instrument and bands), **Observation** (exposure), **Conditions** (PSG telluric model, slit throughput) and **Advanced** (telescope & detector, wavelength grid, Model-tab display range). Display options such as log scale live in each tab.
 
+Above the tabs, a summary line lists the run settings (instrument, model, magnitude, exposure, and which telluric and slit models were used), followed by one card per band with the median SNR per resolution element in that band. When a magnitude range is swept, a slider picks the magnitude the cards show.
+
 - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.
 - **SNR vs Mag Tab:** Displays the per-band signal-to-noise ratio as a function of magnitude.
 - **Spectrum Tab:** Displays the synthetic spectrum based on the selected model and parameters. Toggle 'Show wavelengths between bands' to restrict the plot to the selected instrument bands.
