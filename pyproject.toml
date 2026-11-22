@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "GMTNIRS_ETC"
 version = "0.1.0"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = [
     "gollum>=0.4.3",
     "muler>=0.5.6",
@@ -22,5 +22,21 @@ dependencies = [
     "requests",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "ruff",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# ---------------------------------------------------------------------------
+# Ruff (linter). Run with `ruff check .`
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py311"
+line-length = 150
+extend-include = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "NPY"]

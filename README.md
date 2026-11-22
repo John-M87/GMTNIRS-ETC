@@ -20,7 +20,7 @@ conda env update -f environment.yml --prune
 
 ### pip
 
-Into an existing Python (>=3.9) environment, from the repository root:
+Into an existing Python (>=3.11) environment, from the repository root:
 
 ```bash
 pip install -e .
@@ -28,6 +28,19 @@ pip install -e .
 
 Use an editable install (`-e`): the package reads PSG templates and instrument
 configs from the repository's `data/` folder.
+
+To also install the development tools (the Ruff linter), use
+`pip install -e ".[dev]"`.
+
+## Linting
+
+The repository uses [Ruff](https://docs.astral.sh/ruff/), configured in
+`pyproject.toml`. From the repository root:
+
+```bash
+ruff check .          # report issues (includes notebooks)
+ruff check . --fix    # apply the safe automatic fixes
+```
 
 ## Launching the GUI
 
