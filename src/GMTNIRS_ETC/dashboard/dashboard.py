@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import astropy.units as u
 import numpy as np
@@ -72,6 +74,191 @@ CUSTOM_CSV_HELP = (
     "Matches the format of the 'Download spectrum CSV' export."
 )
 
+
+def _closest_index(points, value):
+    """Index of the grid point closest to ``value`` (for default selection)."""
+    return int(np.argmin(np.abs(np.asarray(points, dtype=float) - value)))
+
+
+# ---------------------------------------------------------------------------
+# Model registry
+# ---------------------------------------------------------------------------
+def _load_phoenix(teff, logg, metallicity, wl_lo, wl_hi, download):
+    return PHOENIXSpectrum(teff=int(teff), logg=float(logg), Z=float(metallicity), wl_lo=wl_lo, wl_hi=wl_hi, download=download)
+
+
+def _load_sonora(teff, logg, metallicity, wl_lo, wl_hi, download):
+    # SonoraSpectrum loads from local files; it has no download option.
+    return SonoraSpectrum(teff=int(teff), logg=float(logg), metallicity=float(metallicity), wl_lo=wl_lo, wl_hi=wl_hi)
+
+
+@dataclass(frozen=True, eq=False)
+class GridModel:
+    """A synthetic spectral grid offered in the model pickers."""
+
+    teff_points: np.ndarray
+    logg_points: np.ndarray
+    metallicity_points: np.ndarray
+    load: Callable  # (teff, logg, metallicity, wl_lo, wl_hi, download) -> spectrum
+
+
+# Grid models by display name. The pickers offer these plus the custom-CSV option;
+# adding a grid here makes it available for the base model and every component.
+MODEL_GRIDS = {
+    "PHOENIX": GridModel(PHOENIX_TEFF_POINTS, PHOENIX_LOGG_POINTS, PHOENIX_METALLICITY_POINTS, _load_phoenix),
+    "Sonora-Bobcat 2021": GridModel(SONORA_TEFF_POINTS, SONORA_LOGG_POINTS, SONORA_METALLICITY_POINTS, _load_sonora),
+}
+MODEL_CHOICES = [*MODEL_GRIDS, CUSTOM_MODEL_CHOICE]
+
+# Default (Teff, log g, [M/H]) per grid, for the base model and for added components.
+BASE_GRID_DEFAULTS = {"PHOENIX": (10000, 4.5, -0.5), "Sonora-Bobcat 2021": (1000, 5.0, 0.0)}
+COMPONENT_GRID_DEFAULTS = {"PHOENIX": (3000, 5.0, 0.0), "Sonora-Bobcat 2021": (1000, 5.0, 0.0)}
+DEFAULT_WL_LO_ANGSTROM, DEFAULT_WL_HI_ANGSTROM = 10750.0, 54000.0
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Hashable description of one model component (grid model or custom CSV).
+
+    Produced by the model pickers and used as the cache key for the cached
+    spectrum, composite and ETC functions, so they recompute only when a model
+    input actually changes.
+    """
+
+    model: str
+    teff: int | None = None
+    logg: float | None = None
+    metallicity: float | None = None
+    csv_bytes: bytes | None = None
+    csv_name: str | None = None
+    csv_wl_unit: str = "Angstrom"
+    download: bool = True
+    vsini: float = 0.0
+    u1: float = 0.0
+    u2: float = 0.0
+    rv: float = 0.0
+
+    @property
+    def is_custom(self):
+        return self.model == CUSTOM_MODEL_CHOICE
+
+    @property
+    def label(self):
+        """Short description, e.g. ``PHOENIX 10000 K`` or ``Custom (file.csv)``."""
+        if self.is_custom:
+            return f"Custom ({self.csv_name})" if self.csv_name else "Custom model"
+        return f"{self.model} {self.teff} K"
+
+    @property
+    def params_label(self):
+        """Parameter summary used in plot titles and legends."""
+        if self.is_custom:
+            return f"File: {self.csv_name}" if self.csv_name else "No file uploaded"
+        return f"Teff = {self.teff} K  |  log g = {self.logg}  |  [M/H] = {self.metallicity}"
+
+
+# ---------------------------------------------------------------------------
+# Model pickers (shared by the base model and the additional components)
+# ---------------------------------------------------------------------------
+# (label, help) per picker widget. The base model uses the descriptive set; the
+# additional components use the compact one (their inputs sit several to a row).
+_FULL_LABELS = {
+    "model": ("Model grid", "Choose which synthetic spectral grid to load, or upload your own CSV."),
+    "teff": ("Teff (K) - Effective Temperature", "Effective temperature. Must be a point on the selected model grid."),
+    "logg": ("log g - Surface Gravity", "Surface gravity. Must be a point on the selected model grid."),
+    "z": ("Metallicity [M/H]", "Metallicity. Must be a point on the selected model grid."),
+    "vsini": ("v sin i (km/s) - Rotational Broadening", "Rotationally broaden the spectrum. Set to 0 to skip."),
+    "u1": ("Limb-darkening u₁", "Linear limb-darkening coefficient for rotational broadening kernel."),
+    "u2": ("Limb-darkening u₂", "Quadratic limb-darkening coefficient for rotational broadening kernel."),
+    "rv": ("Radial Velocity (km/s)", "Doppler-shift the spectrum by this radial velocity."),
+}
+_COMPACT_LABELS = {
+    "model": ("Model grid", None),
+    "teff": ("Teff (K)", None),
+    "logg": ("log g", None),
+    "z": ("[M/H]", None),
+    "vsini": ("v sin i (km/s)", None),
+    "u1": ("u₁", None),
+    "u2": ("u₂", None),
+    "rv": ("RV (km/s)", None),
+}
+
+
+def render_model_selector(container, *, keys, grid_defaults, default_model, compact=False, download=None):
+    """Render a model picker in ``container``: a grid and its parameters, or a CSV upload.
+
+    ``keys(name)`` returns the session-state key for each widget ("model", "csv",
+    "wl_unit", "teff", "logg", "z"), or None for an automatic one. When ``download``
+    is None the "Download from FTP" checkbox is shown beside the grid choice;
+    otherwise the given value is used. Returns a :class:`ModelSpec` without
+    post-processing (see :func:`render_post_processing`).
+    """
+    labels = _COMPACT_LABELS if compact else _FULL_LABELS
+    if download is None:
+        model_col, download_col = container.columns([3, 1])
+    else:
+        model_col = container
+    label, help_ = labels["model"]
+    model = model_col.selectbox(label, options=MODEL_CHOICES, index=MODEL_CHOICES.index(default_model), key=keys("model"), help=help_)
+    if download is None:
+        if model == CUSTOM_MODEL_CHOICE:
+            download = False
+        else:
+            download = download_col.checkbox("Download from FTP", value=True, help="Fetch models from the server instead of a local path.")
+
+    if model == CUSTOM_MODEL_CHOICE:
+        csv_col, unit_col = container.columns([3, 1])
+        csv_file = csv_col.file_uploader("Custom model CSV", type=["csv", "txt"], key=keys("csv"), help=CUSTOM_CSV_HELP)
+        wl_unit = unit_col.selectbox(
+            "Wavelength unit",
+            options=list(CUSTOM_CSV_WL_UNIT_OPTIONS),
+            index=0,
+            key=keys("wl_unit"),
+            help="Unit of the wavelength column in the uploaded CSV.",
+        )
+        return ModelSpec(
+            model=model,
+            csv_bytes=csv_file.getvalue() if csv_file is not None else None,
+            csv_name=csv_file.name if csv_file is not None else None,
+            csv_wl_unit=CUSTOM_CSV_WL_UNIT_OPTIONS[wl_unit],
+            download=download,
+        )
+
+    grid = MODEL_GRIDS[model]
+    defaults = grid_defaults[model]
+    values = []
+    for col, name, points, default in zip(
+        container.columns(3), ("teff", "logg", "z"), (grid.teff_points, grid.logg_points, grid.metallicity_points), defaults, strict=True
+    ):
+        label, help_ = labels[name]
+        values.append(col.selectbox(label, options=list(points), index=_closest_index(points, default), key=keys(name), help=help_))
+    teff, logg, metallicity = values
+    return ModelSpec(model=model, teff=int(teff), logg=float(logg), metallicity=float(metallicity), download=download)
+
+
+def render_post_processing(containers, *, keys, compact=False):
+    """Render the v sin i, u₁, u₂ and RV inputs, one per container; return them as floats.
+
+    The base model passes the same expander four times (stacked inputs); each
+    additional component passes four columns.
+    """
+    labels = _COMPACT_LABELS if compact else _FULL_LABELS
+    limits = {"vsini": (0.0, 200.0, 1.0), "u1": (0.0, 1.0, 0.05), "u2": (0.0, 1.0, 0.05), "rv": (-500.0, 500.0, 1.0)}
+    values = {}
+    for container, (name, (lo, hi, step)) in zip(containers, limits.items(), strict=True):
+        label, help_ = labels[name]
+        values[name] = float(container.number_input(label, min_value=lo, max_value=hi, value=0.0, step=step, key=keys(name), help=help_))
+    return values
+
+
+class Component(NamedTuple):
+    """An additional model component: its id, model spec and contrast (Δmag)."""
+
+    id: int
+    spec: ModelSpec
+    contrast: float
+
+
 # ---------------------------------------------------------------------------
 # ETC (Signal / Noise / SNR) instrument configuration
 # ---------------------------------------------------------------------------
@@ -103,112 +290,18 @@ _controls_left, _controls_right = st.columns(2)
 
 model_box = _controls_left.container(border=True)
 model_box.subheader("Spectral Model")
-_model_cols = model_box.columns([3, 1])
 
-model_choice = _model_cols[0].selectbox(
-    "Model grid",
-    options=["PHOENIX", "Sonora-Bobcat 2021", CUSTOM_MODEL_CHOICE],
-    index=0,
-    help="Choose which synthetic spectral grid to load, or upload your own CSV.",
-)
-if model_choice == CUSTOM_MODEL_CHOICE:
-    download = False
-else:
-    download = _model_cols[1].checkbox(
-        "Download from FTP",
-        value=True,
-        help="Fetch models from the server instead of a local path.",
-    )
+# Base model. Its post-processing inputs live in the "Post-Processing" expander below.
+_BASE_KEYS = {"csv": "custom_base_csv", "wl_unit": "custom_base_wl_unit"}.get
+base_selection = render_model_selector(model_box, keys=_BASE_KEYS, grid_defaults=BASE_GRID_DEFAULTS, default_model="PHOENIX")
+model_choice = base_selection.model
+# Additional components reuse the base model's download setting.
+download = base_selection.download
 
-# ---------------------------------------------------------------------------
-# Main controls - model parameters (same container as the model selection)
-# ---------------------------------------------------------------------------
-params_box = model_box
-# params_box.subheader("Model Parameters")
-
-if model_choice == "PHOENIX":
-    teff_points = PHOENIX_TEFF_POINTS
-    logg_points = PHOENIX_LOGG_POINTS
-    metallicity_points = PHOENIX_METALLICITY_POINTS
-    default_teff = 10000
-    default_logg = 4.5
-    default_metallicity = -0.5
-    default_wl_lo, default_wl_hi = 10750.0, 54000.0
-elif model_choice == CUSTOM_MODEL_CHOICE:
-    teff_points = logg_points = metallicity_points = None
-    default_teff = default_logg = default_metallicity = None
-    default_wl_lo, default_wl_hi = 10750.0, 54000.0
-else:
-    teff_points = SONORA_TEFF_POINTS
-    logg_points = SONORA_LOGG_POINTS
-    metallicity_points = SONORA_METALLICITY_POINTS
-    default_teff = 1000
-    default_logg = 5.0
-    default_metallicity = 0.0
-    default_wl_lo, default_wl_hi = 10750.0, 54000.0
-
-
-def _closest_index(points, value):
-    """Index of the grid point closest to ``value`` (for default selection)."""
-    return int(np.argmin(np.abs(np.asarray(points, dtype=float) - value)))
-
-
-custom_base_file = None
-custom_base_wl_unit = "Angstrom"
-if model_choice == CUSTOM_MODEL_CHOICE:
-    teff = logg = metallicity = None
-    _custom_cols = params_box.columns([3, 1])
-    custom_base_file = _custom_cols[0].file_uploader(
-        "Custom model CSV",
-        type=["csv", "txt"],
-        key="custom_base_csv",
-        help=CUSTOM_CSV_HELP,
-    )
-    custom_base_wl_unit = CUSTOM_CSV_WL_UNIT_OPTIONS[
-        _custom_cols[1].selectbox(
-            "Wavelength unit",
-            options=list(CUSTOM_CSV_WL_UNIT_OPTIONS),
-            index=0,
-            key="custom_base_wl_unit",
-            help="Unit of the wavelength column in the uploaded CSV.",
-        )
-    ]
-else:
-    _param_cols = params_box.columns(3)
-
-    teff = _param_cols[0].selectbox(
-        "Teff (K) - Effective Temperature",
-        options=list(teff_points),
-        index=_closest_index(teff_points, default_teff),
-        help="Effective temperature. Must be a point on the selected model grid.",
-    )
-
-    logg = _param_cols[1].selectbox(
-        "log g - Surface Gravity",
-        options=list(logg_points),
-        index=_closest_index(logg_points, default_logg),
-        help="Surface gravity. Must be a point on the selected model grid.",
-    )
-
-    metallicity = _param_cols[2].selectbox(
-        "Metallicity [M/H]",
-        options=list(metallicity_points),
-        index=_closest_index(metallicity_points, default_metallicity),
-        help="Metallicity. Must be a point on the selected model grid.",
-    )
-
-# Human-readable descriptions of the base model, reused in labels and titles.
-if model_choice == CUSTOM_MODEL_CHOICE:
-    base_model_label = f"Custom ({custom_base_file.name})" if custom_base_file else "Custom model"
-    base_params_label = f"File: {custom_base_file.name}" if custom_base_file else "No file uploaded"
-else:
-    base_model_label = f"{model_choice} {teff} K"
-    base_params_label = f"Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}"
-
-_wl_cols = params_box.columns([2, 2, 1])
+_wl_cols = model_box.columns([2, 2, 1])
 wl_lo = _wl_cols[0].number_input(
     "Min wavelength (Angstrom)",
-    value=default_wl_lo,
+    value=DEFAULT_WL_LO_ANGSTROM,
     min_value=0.1,
     max_value=60_000.0,
     step=0.1,
@@ -216,7 +309,7 @@ wl_lo = _wl_cols[0].number_input(
 )
 wl_hi = _wl_cols[1].number_input(
     "Max wavelength (Angstrom)",
-    value=default_wl_hi,
+    value=DEFAULT_WL_HI_ANGSTROM,
     min_value=0.2,
     max_value=60_000.0,
     step=0.1,
@@ -487,41 +580,10 @@ with etc_box.expander("Slit throughput"):
 # ---------------------------------------------------------------------------
 postproc_box = model_box.expander("Post-Processing")
 
-vsini = postproc_box.number_input(
-    "v sin i (km/s) - Rotational Broadening",
-    min_value=0.0,
-    max_value=200.0,
-    value=0.0,
-    step=1.0,
-    help="Rotationally broaden the spectrum. Set to 0 to skip.",
-)
-
-u1 = postproc_box.number_input(
-    "Limb-darkening u₁",
-    min_value=0.0,
-    max_value=1.0,
-    value=0.0,
-    step=0.05,
-    help="Linear limb-darkening coefficient for rotational broadening kernel.",
-)
-
-u2 = postproc_box.number_input(
-    "Limb-darkening u₂",
-    min_value=0.0,
-    max_value=1.0,
-    value=0.0,
-    step=0.05,
-    help="Quadratic limb-darkening coefficient for rotational broadening kernel.",
-)
-
-rv = postproc_box.number_input(
-    "Radial Velocity (km/s)",
-    min_value=-500.0,
-    max_value=500.0,
-    value=0.0,
-    step=1.0,
-    help="Doppler-shift the spectrum by this radial velocity.",
-)
+base_model_spec = replace(base_selection, **render_post_processing([postproc_box] * 4, keys=_BASE_KEYS))
+vsini, rv = base_model_spec.vsini, base_model_spec.rv
+base_model_label = base_model_spec.label
+base_params_label = base_model_spec.params_label
 
 norm_scalar = postproc_box.number_input(
     "Normalization scalar",
@@ -562,70 +624,17 @@ with components_box:
             st.session_state["extra_component_ids"].remove(comp_id)
             st.rerun()
 
-        comp_model = st.selectbox(
-            "Model grid",
-            options=["PHOENIX", "Sonora-Bobcat 2021", CUSTOM_MODEL_CHOICE],
-            index=1,
-            key=f"comp_model_{comp_id}",
-        )
-        comp_csv_bytes = comp_csv_name = None
-        comp_wl_unit = "Angstrom"
-        comp_teff = comp_logg = comp_z = None
-        if comp_model == CUSTOM_MODEL_CHOICE:
-            _c_csv_cols = st.columns([3, 1])
-            comp_file = _c_csv_cols[0].file_uploader(
-                "Custom model CSV",
-                type=["csv", "txt"],
-                key=f"comp_csv_{comp_id}",
-                help=CUSTOM_CSV_HELP,
-            )
-            comp_wl_unit = CUSTOM_CSV_WL_UNIT_OPTIONS[
-                _c_csv_cols[1].selectbox(
-                    "Wavelength unit",
-                    options=list(CUSTOM_CSV_WL_UNIT_OPTIONS),
-                    index=0,
-                    key=f"comp_wl_unit_{comp_id}",
-                    help="Unit of the wavelength column in the uploaded CSV.",
-                )
-            ]
-            if comp_file is not None:
-                comp_csv_bytes = comp_file.getvalue()
-                comp_csv_name = comp_file.name
-        else:
-            if comp_model == "PHOENIX":
-                _c_teff_pts, _c_logg_pts, _c_z_pts = (
-                    PHOENIX_TEFF_POINTS,
-                    PHOENIX_LOGG_POINTS,
-                    PHOENIX_METALLICITY_POINTS,
-                )
-                _c_def_teff, _c_def_logg, _c_def_z = 3000, 5.0, 0.0
-            else:
-                _c_teff_pts, _c_logg_pts, _c_z_pts = (
-                    SONORA_TEFF_POINTS,
-                    SONORA_LOGG_POINTS,
-                    SONORA_METALLICITY_POINTS,
-                )
-                _c_def_teff, _c_def_logg, _c_def_z = 1000, 5.0, 0.0
+        def _comp_keys(name, comp_id=comp_id):
+            return f"comp_{name}_{comp_id}"
 
-            _c_param_cols = st.columns(3)
-            comp_teff = _c_param_cols[0].selectbox(
-                "Teff (K)",
-                options=list(_c_teff_pts),
-                index=_closest_index(_c_teff_pts, _c_def_teff),
-                key=f"comp_teff_{comp_id}",
-            )
-            comp_logg = _c_param_cols[1].selectbox(
-                "log g",
-                options=list(_c_logg_pts),
-                index=_closest_index(_c_logg_pts, _c_def_logg),
-                key=f"comp_logg_{comp_id}",
-            )
-            comp_z = _c_param_cols[2].selectbox(
-                "[M/H]",
-                options=list(_c_z_pts),
-                index=_closest_index(_c_z_pts, _c_def_z),
-                key=f"comp_z_{comp_id}",
-            )
+        comp_selection = render_model_selector(
+            components_box,
+            keys=_comp_keys,
+            grid_defaults=COMPONENT_GRID_DEFAULTS,
+            default_model="Sonora-Bobcat 2021",
+            compact=True,
+            download=download,
+        )
         comp_contrast = st.number_input(
             f"Contrast \u0394mag ({etc_anchor_band} band)",
             value=5.0,
@@ -634,84 +643,20 @@ with components_box:
             key=f"comp_contrast_{comp_id}",
             help="Magnitude difference relative to the base component in the magnitude reference band; positive = fainter.",
         )
-        _c_pp_cols = st.columns(4)
-        comp_vsini = _c_pp_cols[0].number_input(
-            "v sin i (km/s)",
-            min_value=0.0,
-            max_value=200.0,
-            value=0.0,
-            step=1.0,
-            key=f"comp_vsini_{comp_id}",
-        )
-        comp_u1 = _c_pp_cols[1].number_input(
-            "u\u2081",
-            min_value=0.0,
-            max_value=1.0,
-            value=0.0,
-            step=0.05,
-            key=f"comp_u1_{comp_id}",
-        )
-        comp_u2 = _c_pp_cols[2].number_input(
-            "u\u2082",
-            min_value=0.0,
-            max_value=1.0,
-            value=0.0,
-            step=0.05,
-            key=f"comp_u2_{comp_id}",
-        )
-        comp_rv = _c_pp_cols[3].number_input(
-            "RV (km/s)",
-            min_value=-500.0,
-            max_value=500.0,
-            value=0.0,
-            step=1.0,
-            key=f"comp_rv_{comp_id}",
-        )
-        extra_components.append(
-            {
-                "id": comp_id,
-                "model": comp_model,
-                "teff": int(comp_teff) if comp_teff is not None else None,
-                "logg": float(comp_logg) if comp_logg is not None else None,
-                "metallicity": float(comp_z) if comp_z is not None else None,
-                "csv_bytes": comp_csv_bytes,
-                "csv_name": comp_csv_name,
-                "csv_wl_unit": comp_wl_unit,
-                "contrast": float(comp_contrast),
-                "vsini": float(comp_vsini),
-                "u1": float(comp_u1),
-                "u2": float(comp_u2),
-                "rv": float(comp_rv),
-            }
-        )
+        comp_post = render_post_processing(st.columns(4), keys=_comp_keys, compact=True)
+        extra_components.append(Component(comp_id, replace(comp_selection, **comp_post), float(comp_contrast)))
 
-    _missing_csv_ids = [comp["id"] for comp in extra_components if comp["model"] == CUSTOM_MODEL_CHOICE and comp["csv_bytes"] is None]
+    _missing_csv_ids = [comp.id for comp in extra_components if comp.spec.is_custom and comp.spec.csv_bytes is None]
     if _missing_csv_ids:
         st.warning("Ignoring component(s) without an uploaded CSV: " + ", ".join(str(cid) for cid in _missing_csv_ids))
-        extra_components = [comp for comp in extra_components if not (comp["model"] == CUSTOM_MODEL_CHOICE and comp["csv_bytes"] is None)]
+        extra_components = [comp for comp in extra_components if comp.id not in _missing_csv_ids]
 
 
 # Load & plot spectrum
 @st.cache_resource(show_spinner="Loading spectrum…")
-def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download):
-    """Return a model spectrum for the chosen grid (optionally cached by Streamlit)."""
-    if model_choice == "PHOENIX":
-        return PHOENIXSpectrum(
-            teff=int(teff),
-            logg=float(logg),
-            Z=float(metallicity),
-            wl_lo=wl_lo,
-            wl_hi=wl_hi,
-            download=download,
-        )
-    return SonoraSpectrum(
-        teff=int(teff),
-        logg=float(logg),
-        metallicity=float(metallicity),
-        wl_lo=wl_lo,
-        wl_hi=wl_hi,
-        # download=download,
-    )
+def load_spectrum(model_name, teff, logg, metallicity, wl_lo, wl_hi, download):
+    """Load a grid model spectrum (cached by Streamlit)."""
+    return MODEL_GRIDS[model_name].load(teff, logg, metallicity, wl_lo, wl_hi, download)
 
 
 @st.cache_resource(show_spinner="Parsing custom model CSV\u2026")
@@ -774,30 +719,9 @@ def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val)
     return processed_spec
 
 
-@dataclass(frozen=True)
-class ModelSpec:
-    """Hashable description of one model component (grid model or custom CSV).
-
-    Used as the cache key for the cached spectrum, composite and ETC functions,
-    so they recompute only when a model input actually changes.
-    """
-
-    model: str
-    teff: int | None = None
-    logg: float | None = None
-    metallicity: float | None = None
-    csv_bytes: bytes | None = None
-    csv_wl_unit: str = "Angstrom"
-    download: bool = True
-    vsini: float = 0.0
-    u1: float = 0.0
-    u2: float = 0.0
-    rv: float = 0.0
-
-
 def load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
     """Load a component's model (grid or custom CSV) over the given Angstrom range."""
-    if spec.model == CUSTOM_MODEL_CHOICE:
+    if spec.is_custom:
         return load_custom_spectrum(spec.csv_bytes, spec.csv_wl_unit, float(wl_lo_angstrom), float(wl_hi_angstrom))
     return load_spectrum(spec.model, spec.teff, spec.logg, spec.metallicity, wl_lo_angstrom, wl_hi_angstrom, spec.download)
 
@@ -826,62 +750,23 @@ def build_composite(base_spec, component_specs, wl_lo_angstrom, wl_hi_angstrom, 
     return build_composite_spectrum(spectra, contrasts, anchor_band=anchor_band, return_components=True)
 
 
-def component_label(comp):
-    """Short human-readable description of an additional component's model."""
-    if comp["model"] == CUSTOM_MODEL_CHOICE:
-        return f"Custom ({comp['csv_name']})"
-    return f"{comp['model']} {comp['teff']} K"
-
-
 if wl_lo >= wl_hi:
     st.error("Min wavelength must be less than Max wavelength.")
     st.stop()
 
-if model_choice == CUSTOM_MODEL_CHOICE and custom_base_file is None:
+if base_model_spec.is_custom and base_model_spec.csv_bytes is None:
     st.info("Upload a custom model CSV in the Spectral Model panel to continue.")
     st.stop()
 
 # Warn early when a custom model cannot cover the magnitude reference band.
-if model_choice == CUSTOM_MODEL_CHOICE:
-    warn_if_missing_anchor_coverage(custom_base_file.getvalue(), custom_base_wl_unit, "The custom base model")
+if base_model_spec.is_custom:
+    warn_if_missing_anchor_coverage(base_model_spec.csv_bytes, base_model_spec.csv_wl_unit, "The custom base model")
 for _comp in extra_components:
-    if _comp["model"] == CUSTOM_MODEL_CHOICE:
-        warn_if_missing_anchor_coverage(_comp["csv_bytes"], _comp["csv_wl_unit"], f"Component {_comp['id']}")
+    if _comp.spec.is_custom:
+        warn_if_missing_anchor_coverage(_comp.spec.csv_bytes, _comp.spec.csv_wl_unit, f"Component {_comp.id}")
 
-# Hashable descriptions of the base model and the additional components, used as
-# cache keys so spectra, composites and the ETC run recompute only when needed.
-base_model_spec = ModelSpec(
-    model=model_choice,
-    teff=int(teff) if teff is not None else None,
-    logg=float(logg) if logg is not None else None,
-    metallicity=float(metallicity) if metallicity is not None else None,
-    csv_bytes=custom_base_file.getvalue() if model_choice == CUSTOM_MODEL_CHOICE else None,
-    csv_wl_unit=custom_base_wl_unit,
-    download=download,
-    vsini=float(vsini),
-    u1=float(u1),
-    u2=float(u2),
-    rv=float(rv),
-)
-component_specs = tuple(
-    (
-        ModelSpec(
-            model=comp["model"],
-            teff=comp["teff"],
-            logg=comp["logg"],
-            metallicity=comp["metallicity"],
-            csv_bytes=comp["csv_bytes"],
-            csv_wl_unit=comp["csv_wl_unit"],
-            download=download,
-            vsini=comp["vsini"],
-            u1=comp["u1"],
-            u2=comp["u2"],
-            rv=comp["rv"],
-        ),
-        comp["contrast"],
-    )
-    for comp in extra_components
-)
+# Cache keys for the additional components (the base model's is base_model_spec).
+component_specs = tuple((comp.spec, comp.contrast) for comp in extra_components)
 
 try:
     spec = load_raw_spectrum(base_model_spec, wl_lo, wl_hi)
@@ -921,7 +806,7 @@ if extra_components:
             )
         ] + [
             (
-                f"Comp {comp['id']}: {component_label(comp)}  \u0394m={comp['contrast']:+.2f}",
+                f"Comp {comp.id}: {comp.spec.label}  \u0394m={comp.contrast:+.2f}",
                 aspec,
             )
             for comp, aspec in zip(extra_components, anchored_components[1:], strict=True)
@@ -1173,9 +1058,9 @@ def render_model_tab():
     # Parameter summary
     col1, col2, col3, col4, col5 = st.columns(5)
     col1.metric("Model", model_choice)
-    col2.metric("Teff", f"{teff} K" if teff is not None else "\u2014")
-    col3.metric("log g", f"{logg}" if logg is not None else "\u2014")
-    col4.metric("Metallicity", f"{metallicity}" if metallicity is not None else "\u2014")
+    col2.metric("Teff", f"{base_model_spec.teff} K" if base_model_spec.teff is not None else "\u2014")
+    col3.metric("log g", f"{base_model_spec.logg}" if base_model_spec.logg is not None else "\u2014")
+    col4.metric("Metallicity", f"{base_model_spec.metallicity}" if base_model_spec.metallicity is not None else "\u2014")
     col5.metric("v sin i", f"{vsini:.0f} km/s")
 
     col6, col7, col8, col9 = st.columns(4)
@@ -1188,11 +1073,13 @@ def render_model_tab():
     with st.expander("View spectrum data table"):
         df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
         st.dataframe(df_display, width="stretch")
-    if model_choice == CUSTOM_MODEL_CHOICE:
-        _csv_stem = custom_base_file.name.rsplit(".", 1)[0] if custom_base_file else "model"
+    if base_model_spec.is_custom:
+        _csv_stem = base_model_spec.csv_name.rsplit(".", 1)[0] if base_model_spec.csv_name else "model"
         _spectrum_csv_filename = f"Custom_{_csv_stem}_spectrum.csv"
     else:
-        _spectrum_csv_filename = f"{model_choice.replace(' ', '_')}_Teff{teff}_logg{logg}_Z{metallicity}_spectrum.csv"
+        _spectrum_csv_filename = (
+            f"{model_choice.replace(' ', '_')}_Teff{base_model_spec.teff}_logg{base_model_spec.logg}_Z{base_model_spec.metallicity}_spectrum.csv"
+        )
     csv_download_button(
         lambda: pd.DataFrame({"wavelength_angstrom": wavelength, "flux": flux}),
         _spectrum_csv_filename,
