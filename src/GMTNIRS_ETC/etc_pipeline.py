@@ -18,7 +18,7 @@ The spectra passed to :func:`run_etc` must already be post-processed
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Mapping, Optional, Sequence, Tuple
 
 import astropy.units as u
@@ -105,7 +105,8 @@ class SlitConfig:
 
     Only used when the instrument config has a ``slit_info`` block; the static
     'Slit' row of the throughput sheet is then replaced by the computed curve.
-    Parameters left as ``None`` fall back to the instrument's ``slit_info``.
+    Parameters left as ``None`` are filled in by :class:`EtcConfig` from the
+    instrument's ``slit_info`` (or the ``DEFAULT_*`` constants).
     """
 
     enabled: bool = True
@@ -173,6 +174,19 @@ class EtcConfig:
         ):
             if getattr(self, attr) is None:
                 object.__setattr__(self, attr, float(telescope_info.get(key, default)))
+
+        # Fill unset slit parameters from the instrument's slit_info block.
+        slit_info = self.instrument_config.get("slit_info") or {}
+        if slit_info:
+            resolved = {}
+            for attr, default in (
+                ("seeing_ref_arcsec", DEFAULT_SEEING_REF_ARCSEC),
+                ("seeing_ref_wl_um", DEFAULT_SEEING_REF_WL_UM),
+                ("wavefront_error_nm", DEFAULT_WAVEFRONT_ERROR_NM),
+            ):
+                value = getattr(self.slit, attr)
+                resolved[attr] = float(slit_info.get(attr, default) if value is None else value)
+            object.__setattr__(self, "slit", replace(self.slit, **resolved))
 
     @classmethod
     def for_instrument(cls, instrument_name: str, **kwargs) -> "EtcConfig":
@@ -430,25 +444,15 @@ def run_etc(
     slit_result = None
     if config.use_slit_model:
         slit_info = config.slit_info
-        slit = config.slit
-
-        def _slit_param(value, key, default):
-            return float(value if value is not None else slit_info.get(key, default))
-
+        slit = config.slit  # parameters already resolved in EtcConfig.__post_init__
         slit_result = calculate_slit_throughput(
             wl_grid_um,
             slit_width_arcsec=float(slit_info["slit_width_arcsec"]),
             telescope_diameter_m=float(slit_info["telescope_diameter_m"]),
             mode=slit_info.get("mode", "seeing"),
-            seeing_ref_arcsec=_slit_param(
-                slit.seeing_ref_arcsec, "seeing_ref_arcsec", DEFAULT_SEEING_REF_ARCSEC
-            ),
-            seeing_ref_wl_um=_slit_param(
-                slit.seeing_ref_wl_um, "seeing_ref_wl_um", DEFAULT_SEEING_REF_WL_UM
-            ),
-            wavefront_error_nm=_slit_param(
-                slit.wavefront_error_nm, "wavefront_error_nm", DEFAULT_WAVEFRONT_ERROR_NM
-            ),
+            seeing_ref_arcsec=slit.seeing_ref_arcsec,
+            seeing_ref_wl_um=slit.seeing_ref_wl_um,
+            wavefront_error_nm=slit.wavefront_error_nm,
         )
         band_total_wl = band_total_wl * slit_result["throughput"]
 

@@ -246,7 +246,9 @@ except Exception as exc:
     st.stop()
 
 instrument_bands_info = instrument_config.get("bands_info", {})
-instrument_telescope_info = instrument_config.get("telescope_info", {})
+# Widget defaults come from EtcConfig so the dashboard and notebooks share one
+# source of truth (telescope and slit values are resolved from the instrument JSON).
+etc_defaults = EtcConfig(instrument_config=instrument_config)
 available_bands = list(instrument_bands_info.keys())
 
 etc_bands = _etc_cols[1].multiselect(
@@ -271,9 +273,9 @@ etc_anchor_band = _etc_cols[2].selectbox(
 
 _etc_expander_cols = etc_box.columns(2)
 with _etc_expander_cols[0].expander("Magnitude range"):
-    mag_min = st.number_input(f"Min {etc_anchor_band}-band magnitude", value=14.0, step=0.25)
-    mag_max = st.number_input(f"Max {etc_anchor_band}-band magnitude", value=14.0, step=0.25)
-    mag_step = st.number_input("Magnitude step", value=1.0, min_value=0.1, step=0.1)
+    mag_min = st.number_input(f"Min {etc_anchor_band}-band magnitude", value=etc_defaults.mag_min, step=0.25)
+    mag_max = st.number_input(f"Max {etc_anchor_band}-band magnitude", value=etc_defaults.mag_max, step=0.25)
+    mag_step = st.number_input("Magnitude step", value=etc_defaults.mag_step, min_value=0.1, step=0.1)
     mag_skip = st.number_input(
         "Plot every Nth magnitude",
         value=1,
@@ -285,34 +287,34 @@ with _etc_expander_cols[0].expander("Magnitude range"):
 with _etc_expander_cols[1].expander("Telescope & detector"):
     telescope_temp = st.number_input(
         "Telescope temperature (K)",
-        value=float(instrument_telescope_info.get("telescope_temp_K", 275.0)),
+        value=etc_defaults.telescope_temp_K,
         step=5.0,
     )
     telescope_area = st.number_input(
         "Telescope area (cm²)",
-        value=float(instrument_telescope_info.get("telescope_area_cm2", 3.68e6)),
+        value=etc_defaults.telescope_area_cm2,
         step=1e5,
         format="%.3e",
     )
     etendue = st.number_input(
         "Etendue A·Ω (sr·cm²)",
-        value=float(instrument_telescope_info.get("telescope_etendue_cm2_sr", 4.15e-8)),
+        value=etc_defaults.etendue_cm2_sr,
         step=1e-9,
         format="%.3e",
     )
-    num_pixels = st.number_input("Number of pixels", value=15, min_value=1, step=1)
+    num_pixels = st.number_input("Number of pixels", value=etc_defaults.num_pixels, min_value=1, step=1)
     read_noise_per_pixel = st.number_input(
-        "Read noise (e⁻/pix/exposure)", value=5.0, min_value=0.0, step=0.5
+        "Read noise (e⁻/pix/exposure)", value=etc_defaults.read_noise_e, min_value=0.0, step=0.5
     )
     dark_current = st.number_input(
-        "Dark current (e⁻/s)", value=0.02, min_value=0.0, step=0.01, format="%.3f"
+        "Dark current (e⁻/s)", value=etc_defaults.dark_current_e_per_s, min_value=0.0, step=0.01, format="%.3f"
     )
 
 _etc_expander_cols2 = etc_box.columns(2)
 with _etc_expander_cols2[0].expander("Exposure"):
-    exposure_time = st.number_input("Exposure time (s)", value=300.0, min_value=1.0, step=10.0)
+    exposure_time = st.number_input("Exposure time (s)", value=etc_defaults.exposure_time_s, min_value=1.0, step=10.0)
     total_time = st.number_input(
-        "Total integration time (s)", value=3600.0, min_value=1.0, step=60.0,
+        "Total integration time (s)", value=etc_defaults.total_time_s, min_value=1.0, step=60.0,
         help="Total on-sky time; the number of exposures is total / exposure time.",
     )
     per_band_exposure = st.checkbox(
@@ -350,7 +352,7 @@ with _etc_expander_cols2[0].expander("Exposure"):
 
 with _etc_expander_cols2[1].expander("Wavelength grid"):
     n_wl_points = st.number_input(
-        "Wavelength grid points", value=4000, min_value=500, max_value=40000, step=500
+        "Wavelength grid points", value=etc_defaults.n_wl_points, min_value=500, max_value=40000, step=500
     )
 
 # Master state shared by the two "Apply PSG telluric model" toggles (one in the ETC controls below, one in the Telluric tab).
@@ -378,7 +380,7 @@ with etc_box.expander("PSG telluric parameters"):
     )
     psg_observatory_altitude = st.number_input(
         "Observatory altitude (km)",
-        value=2.514,
+        value=etc_defaults.telluric.observatory_altitude_km,
         min_value=0.0,
         max_value=10.0,
         step=0.01,
@@ -387,7 +389,7 @@ with etc_box.expander("PSG telluric parameters"):
     )
     psg_zenith_angle = st.number_input(
         "Zenith angle (deg)",
-        value=35.0,
+        value=etc_defaults.telluric.zenith_angle_deg,
         min_value=0.0,
         max_value=85.0,
         step=1.0,
@@ -397,7 +399,7 @@ with etc_box.expander("PSG telluric parameters"):
     st.caption(f"Airmass ≈ {1.0 / np.cos(np.radians(psg_zenith_angle)):.3f}")
     psg_water_scale = st.number_input(
         "Water-vapor scale",
-        value=1.0,
+        value=etc_defaults.telluric.water_scale,
         min_value=0.0,
         max_value=10.0,
         step=0.05,
@@ -406,7 +408,7 @@ with etc_box.expander("PSG telluric parameters"):
     )
     psg_surface_temperature = st.number_input(
         "Surface temperature (K)",
-        value=275.0,
+        value=etc_defaults.telluric.surface_temperature_K,
         min_value=150.0,
         max_value=350.0,
         step=1.0,
@@ -449,7 +451,7 @@ with etc_box.expander("Slit throughput"):
         if slit_mode == "seeing":
             slit_seeing_ref = st.number_input(
                 "Seeing FWHM at reference λ (arcsec)",
-                value=float(slit_info.get("seeing_ref_arcsec", 0.7)),
+                value=etc_defaults.slit.seeing_ref_arcsec,
                 min_value=0.1,
                 max_value=3.0,
                 step=0.05,
@@ -458,25 +460,25 @@ with etc_box.expander("Slit throughput"):
             )
             slit_seeing_ref_wl = st.number_input(
                 "Seeing reference wavelength (µm)",
-                value=float(slit_info.get("seeing_ref_wl_um", 0.5)),
+                value=etc_defaults.slit.seeing_ref_wl_um,
                 min_value=0.3,
                 max_value=5.0,
                 step=0.1,
                 format="%.2f",
             )
-            slit_wavefront_error = float(slit_info.get("wavefront_error_nm", 185.0))
+            slit_wavefront_error = etc_defaults.slit.wavefront_error_nm
         else:
             slit_wavefront_error = st.number_input(
                 "AO wavefront error σ (nm)",
-                value=float(slit_info.get("wavefront_error_nm", 185.0)),
+                value=etc_defaults.slit.wavefront_error_nm,
                 min_value=0.0,
                 max_value=1000.0,
                 step=5.0,
                 format="%.0f",
                 help="Residual AO wavefront error RMS; sets the Strehl ratio S(λ) = exp(-(2πσ/λ)²).",
             )
-            slit_seeing_ref = float(slit_info.get("seeing_ref_arcsec", 0.7))
-            slit_seeing_ref_wl = float(slit_info.get("seeing_ref_wl_um", 0.5))
+            slit_seeing_ref = etc_defaults.slit.seeing_ref_arcsec
+            slit_seeing_ref_wl = etc_defaults.slit.seeing_ref_wl_um
     else:
         use_slit_model = False
         st.caption(
