@@ -214,11 +214,7 @@ class EtcConfig:
         The spectra passed to :func:`run_etc` must cover this range.
         """
         self.validate()
-        info = build_band_info(self)
-        return (
-            min(b["wl_range_um"][0] for b in info.values()),
-            max(b["wl_range_um"][1] for b in info.values()),
-        )
+        return _wavelength_span_um(build_band_info(self))
 
     def validate(self) -> None:
         """Raise ValueError if the configuration cannot be run."""
@@ -284,6 +280,14 @@ def build_band_info(config: EtcConfig) -> dict:
             "emissivity": float(bcfg["emissivity"]),
         }
     return band_info_dict
+
+
+def _wavelength_span_um(band_info_dict: dict) -> Tuple[float, float]:
+    """(lo, hi) wavelength span in microns covered by the bands in ``band_info_dict``."""
+    return (
+        min(b["wl_range_um"][0] for b in band_info_dict.values()),
+        max(b["wl_range_um"][1] for b in band_info_dict.values()),
+    )
 
 
 def telluric_band_specs(config: EtcConfig) -> tuple:
@@ -385,7 +389,7 @@ def run_etc(
     band_names = list(band_info_dict)
     n_wl = int(config.n_wl_points)
 
-    etc_wl_lo_um, etc_wl_hi_um = config.wavelength_span_um
+    etc_wl_lo_um, etc_wl_hi_um = _wavelength_span_um(band_info_dict)
     wl_grid_um = np.linspace(etc_wl_lo_um, etc_wl_hi_um, n_wl)
     wl_grid_angstroms = wl_grid_um * 1e4 * u.angstrom
 

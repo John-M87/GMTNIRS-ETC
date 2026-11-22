@@ -946,8 +946,7 @@ def compute_etc(config):
     The spectra get the same post-processing as the Spectrum tab, and the PSG
     telluric query goes through the Streamlit-cached ``query_telluric_curve``.
     """
-    config.validate()
-    lo_um, hi_um = config.wavelength_span_um
+    lo_um, hi_um = config.wavelength_span_um  # also validates the config
     base_spec = apply_post_processing(get_base_spectrum(lo_um * 1e4, hi_um * 1e4))
     components = []
     if extra_components:
