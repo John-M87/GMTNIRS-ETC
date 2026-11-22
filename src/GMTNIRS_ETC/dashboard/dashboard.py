@@ -10,37 +10,26 @@ from gollum.phoenix import PHOENIXSpectrum
 from gollum.precomputed_spectrum import PrecomputedSpectrum
 import astropy.units as u
 
+from GMTNIRS_ETC.etc_pipeline import (
+    EtcConfig,
+    SlitConfig,
+    TelluricConfig,
+    query_telluric_curve as _query_telluric_curve,
+    run_etc,
+    telluric_band_specs,
+)
 from GMTNIRS_ETC.file_handling import (
-    get_throughput_csv_path,
     load_instrument_registry as _load_instrument_registry,
     load_instrument_config as _load_instrument_config,
     parse_custom_model_csv,
 )
-from GMTNIRS_ETC.photometry_utils import (
-    build_composite_spectrum,
-    calculate_flux_for_magnitudes_array,
-)
+from GMTNIRS_ETC.photometry_utils import build_composite_spectrum
 from GMTNIRS_ETC.plotting import (
     build_etc_figure,
     build_noise_components_figure,
     build_slit_throughput_figure,
     build_snr_vs_mag_figure,
     build_telluric_figure,
-)
-from GMTNIRS_ETC.slit_throughput import calculate_slit_throughput
-from GMTNIRS_ETC.throughput import (
-    load_throughput_data,
-    format_throughput_data,
-    get_throughput_per_band,
-)
-from GMTNIRS_ETC.psg_interface import query_telluric_model
-from GMTNIRS_ETC.utils import (
-    calculate_signal,
-    calculate_background_noise,
-    calculate_read_noise,
-    calculate_dark_current_noise,
-    calculate_shot_noise,
-    calculate_SNR,
 )
 
 # ---------------------------------------------------------------------------
@@ -92,6 +81,9 @@ CUSTOM_CSV_HELP = (
 # wrapped here with Streamlit caching for the dashboard.
 load_instrument_registry = st.cache_data(show_spinner=False)(_load_instrument_registry)
 load_instrument_config = st.cache_data(show_spinner=False)(_load_instrument_config)
+query_telluric_curve = st.cache_data(show_spinner="Querying PSG telluric model…")(
+    _query_telluric_curve
+)
 
 # Page config
 st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
@@ -906,296 +898,69 @@ else:
     flux_label = f"Flux ({spec.flux.unit})"
 
 # ---------------------------------------------------------------------------
-# ETC pipeline helpers (Signal / Noise / SNR) - mirrors notebooks/testfive.ipynb
+# ETC pipeline (see GMTNIRS_ETC.etc_pipeline)
 # ---------------------------------------------------------------------------
-@st.cache_data(show_spinner="Querying PSG telluric model…")
-def query_telluric_curve(band_specs, psg_params):
-    """Query the PSG telluric model per band and stitch into a single curve.
-
-    ``band_specs`` is a tuple of ``(band, lo_um, hi_um, R)`` entries.
-    ``psg_params`` is a tuple of ``(keyword, value)`` pairs forwarded to
-    :func:`query_telluric_model` (e.g. observatory altitude, zenith angle,
-    water-vapor scale). Returns ``(wave_um, transmittance)`` numpy arrays, or
-    ``(None, None)`` on failure.
-    """
-    extra_kwargs = dict(psg_params)
-    chunks = []
-    for bnd, lo, hi, R in band_specs:
-        try:
-            telluric = query_telluric_model(
-                range_start=lo, range_end=hi, range_unit="um", resolution=R,
-                **extra_kwargs,
-            )
-            wave_col = telluric.columns[0]
-            total_col = "Total" if "Total" in telluric.columns else telluric.columns[1]
-            chunks.append(
-                (
-                    telluric[wave_col].to_numpy(dtype=float),
-                    telluric[total_col].to_numpy(dtype=float),
-                )
-            )
-        except Exception:
-            continue
-
-    if not chunks:
-        return None, None
-
-    chunks.sort(key=lambda wt: wt[0].min())
-    wave = np.concatenate([wt[0] for wt in chunks])
-    trans = np.concatenate([wt[1] for wt in chunks])
-    order = np.argsort(wave)
-    return wave[order], trans[order]
-
-def compute_etc(include_between_bands=False):
-    """Run the full ETC pipeline and return a dict of arrays for plotting."""
-    if not etc_bands:
-        raise ValueError("Select at least one band in the ETC sidebar section.")
-
-    magnitude_array = np.arange(mag_min, mag_max + mag_step / 2.0, mag_step)
-    if magnitude_array.size == 0:
-        raise ValueError("Magnitude range is empty; check the min/max/step values.")
-
-    # Per-band properties (read from the selected instrument's JSON config).
-    band_info_dict = {}
-    for bnd in etc_bands:
-        bcfg = instrument_bands_info[bnd]
-        lo = float(bcfg["wl_range_lo_um"])
-        hi = float(bcfg["wl_range_hi_um"])
-        band_info_dict[bnd] = {
-            "wl_center_angstroms": float(bcfg["wl_center_angstroms"]) * u.angstrom,
-            "wl_center_um": float(bcfg["wl_center_um"]),
-            "wl_range_um": (lo, hi),
-            "color": bcfg.get("color", "#888888"),
-            "R": int(bcfg["R"]),
-            "emissivity": float(bcfg["emissivity"]),
-        }
-
-    # Full wavelength span over which the ETC quantities are evaluated, derived
-    # from the selected bands' coverage.
-    etc_wl_lo_um = min(info["wl_range_um"][0] for info in band_info_dict.values())
-    etc_wl_hi_um = max(info["wl_range_um"][1] for info in band_info_dict.values())
-
-    wl_grid_um = np.linspace(etc_wl_lo_um, etc_wl_hi_um, int(n_wl_points))
-    wl_grid_angstroms = wl_grid_um * 1e4 * u.angstrom
-
-    # Instrument throughput.
-    csv_path = get_throughput_csv_path(instrument_config)
-    throughput_df = load_throughput_data(csv_path)
-    throughput_fmt = format_throughput_data(throughput_df, bands=list(band_info_dict.keys()))
-
-    # Optional telluric transmittance (removes the static atmosphere row to avoid double counting).
-    telluric_wave_um = telluric_trans = None
-    if use_telluric:
-        band_specs = tuple(
-            (bnd, info["wl_range_um"][0], info["wl_range_um"][1], info["R"])
-            for bnd, info in band_info_dict.items()
-        )
-        # Optionally query the gaps between bands so the telluric model can be
-        # shown continuously across the whole span.
-        if include_between_bands:
-            ordered = sorted(
-                band_info_dict.items(), key=lambda kv: kv[1]["wl_range_um"][0]
-            )
-            gap_specs = []
-            for (lbnd, linfo), (rbnd, rinfo) in zip(ordered, ordered[1:]):
-                gap_lo = linfo["wl_range_um"][1]
-                gap_hi = rinfo["wl_range_um"][0]
-                if gap_hi > gap_lo:
-                    gap_specs.append(
-                        (f"{lbnd}->{rbnd}", gap_lo, gap_hi, min(linfo["R"], rinfo["R"]))
-                    )
-            band_specs = band_specs + tuple(gap_specs)
-        psg_params = (
-            ("observatory_altitude", float(psg_observatory_altitude)),
-            ("altitude_unit", "km"),
-            ("zenith_angle", float(psg_zenith_angle)),
-            ("water_scale", float(psg_water_scale)),
-            ("surface_temperature", float(psg_surface_temperature)),
-        )
-        if psg_override_pressure:
-            psg_params = psg_params + (("surface_pressure", float(psg_surface_pressure)),)
-        telluric_wave_um, telluric_trans = query_telluric_curve(band_specs, psg_params)
-        if telluric_wave_um is not None:
-            atm_mask = throughput_fmt["Object"] == "Atmosphere"
-            throughput_fmt.loc[atm_mask, list(band_info_dict.keys())] = 1.0
-
-    # Wavelength-dependent slit throughput: neutralise the static 'Slit' row of
-    # the throughput sheet (to avoid double counting) and apply the computed
-    # slit-loss curve to the per-wavelength throughput instead.
-    slit_result = None
-    if use_slit_model and slit_info:
-        slit_mask = throughput_fmt["Object"].str.strip() == "Slit"
-        throughput_fmt.loc[slit_mask, list(band_info_dict.keys())] = 1.0
-
-    total_throughput = get_throughput_per_band(throughput_fmt, bands=list(band_info_dict.keys()))
-    for bnd in band_info_dict:
-        band_info_dict[bnd]["total_band_throughput"] = total_throughput.loc["total_band_throughput", bnd]
-
-    # Assign each wavelength point to the band whose range contains it.
-    band_of_wl = np.full(int(n_wl_points), None, dtype=object)
-    for bnd in band_info_dict:
-        lo, hi = band_info_dict[bnd]["wl_range_um"]
-        band_of_wl[(wl_grid_um >= lo) & (wl_grid_um <= hi)] = bnd
-
-    def map_prop(key):
-        mapped = np.full(int(n_wl_points), np.nan)
-        for bnd in band_info_dict:
-            mapped[band_of_wl == bnd] = band_info_dict[bnd][key]
-        return mapped
-
-    band_total_wl = map_prop("total_band_throughput")
-    resolving_power_wl = map_prop("R")
-    emissivity_wl = map_prop("emissivity")
-
-    if telluric_wave_um is not None:
-        telluric_wl = np.interp(wl_grid_um, telluric_wave_um, telluric_trans, left=1.0, right=1.0)
-    else:
-        telluric_wl = np.ones_like(wl_grid_um)
-    band_total_wl = band_total_wl * telluric_wl
-
-    if use_slit_model and slit_info:
-        slit_result = calculate_slit_throughput(
-            wl_grid_um,
-            slit_width_arcsec=float(slit_info["slit_width_arcsec"]),
-            telescope_diameter_m=float(slit_info["telescope_diameter_m"]),
-            mode=slit_info.get("mode", "seeing"),
-            seeing_ref_arcsec=float(slit_seeing_ref),
-            seeing_ref_wl_um=float(slit_seeing_ref_wl),
-            wavefront_error_nm=float(slit_wavefront_error),
-        )
-        band_total_wl = band_total_wl * slit_result["throughput"]
-
-    # Synthetic spectrum spanning the full ETC wavelength range (same stellar
-    # params), processed with the same post-processing chain as the Spectrum tab.
-    etc_spec = get_base_spectrum(etc_wl_lo_um * 1e4, etc_wl_hi_um * 1e4)
-    etc_spec = apply_post_processing(etc_spec)
-
-    # Composite: combine the base model with the additional components over the
-    # ETC wavelength span. The composite is already anchored (base at delta-mag 0,
-    # companions at their contrasts), so the flux calculation skips re-anchoring
-    # and the magnitude range sweeps the base component's magnitude.
-    pre_anchored = False
-    if extra_components:
-        comp_spectra = [etc_spec] + load_processed_components(
-            etc_wl_lo_um * 1e4, etc_wl_hi_um * 1e4
-        )
-        contrasts = [0.0] + [comp["contrast"] for comp in extra_components]
-        etc_spec = build_composite_spectrum(
-            comp_spectra, contrasts, anchor_band=etc_anchor_band
-        )
-        pre_anchored = True
-
-    flux_wl = calculate_flux_for_magnitudes_array(
-        synth_spec=etc_spec,
-        bands=band_info_dict,
-        mag_range=magnitude_array,
+def build_etc_config(include_between_bands=False):
+    """Collect the ETC control values into an :class:`EtcConfig`."""
+    return EtcConfig(
+        instrument_config=instrument_config,
+        bands=tuple(etc_bands),
         anchor_band=etc_anchor_band,
-        wavelengths=wl_grid_um,
-        pre_anchored=pre_anchored,
+        mag_min=float(mag_min),
+        mag_max=float(mag_max),
+        mag_step=float(mag_step),
+        telescope_temp_K=float(telescope_temp),
+        telescope_area_cm2=float(telescope_area),
+        etendue_cm2_sr=float(etendue),
+        num_pixels=int(num_pixels),
+        read_noise_e=float(read_noise_per_pixel),
+        dark_current_e_per_s=float(dark_current),
+        exposure_time_s=float(exposure_time),
+        total_time_s=float(total_time),
+        band_exposures=dict(band_exposure_settings) if per_band_exposure else None,
+        n_wl_points=int(n_wl_points),
+        telluric=TelluricConfig(
+            enabled=bool(use_telluric),
+            include_between_bands=bool(include_between_bands),
+            observatory_altitude_km=float(psg_observatory_altitude),
+            zenith_angle_deg=float(psg_zenith_angle),
+            water_scale=float(psg_water_scale),
+            surface_temperature_K=float(psg_surface_temperature),
+            surface_pressure_mbar=(
+                float(psg_surface_pressure) if psg_override_pressure else None
+            ),
+        ),
+        slit=SlitConfig(
+            enabled=bool(use_slit_model),
+            seeing_ref_arcsec=float(slit_seeing_ref) if use_slit_model else None,
+            seeing_ref_wl_um=float(slit_seeing_ref_wl) if use_slit_model else None,
+            wavefront_error_nm=float(slit_wavefront_error) if use_slit_model else None,
+        ),
     )
 
-    # Exposure bookkeeping. In per-band mode every band/channel gets its own
-    # exposure time and number of exposures (mapped onto the wavelength grid);
-    # otherwise the global exposure/total time applies to all bands.
-    if per_band_exposure and band_exposure_settings:
-        for bnd in band_info_dict:
-            exp_t, n_exp = band_exposure_settings.get(
-                bnd, (float(exposure_time), total_time / exposure_time)
+def compute_etc(config):
+    """Load the model spectra over the ETC span and run the ETC pipeline.
+
+    The spectra get the same post-processing as the Spectrum tab, and the PSG
+    telluric query goes through the Streamlit-cached ``query_telluric_curve``.
+    """
+    config.validate()
+    lo_um, hi_um = config.wavelength_span_um
+    base_spec = apply_post_processing(get_base_spectrum(lo_um * 1e4, hi_um * 1e4))
+    components = []
+    if extra_components:
+        components = list(
+            zip(
+                load_processed_components(lo_um * 1e4, hi_um * 1e4),
+                [comp["contrast"] for comp in extra_components],
             )
-            band_info_dict[bnd]["exposure_time_s"] = float(exp_t)
-            band_info_dict[bnd]["num_exposures"] = float(n_exp)
-            band_info_dict[bnd]["integration_time_s"] = float(exp_t) * float(n_exp)
-        num_exposures = map_prop("num_exposures")
-        integration_time = map_prop("integration_time_s") * u.s
-    else:
-        num_exposures = total_time / exposure_time
-        integration_time = total_time * u.s
-
-    signal_wl = calculate_signal(
-        band_total=band_total_wl,
-        flux=flux_wl,
-        telescope_area=telescope_area * u.cm ** 2,
-        integration_time=integration_time,
-        resolving_power=resolving_power_wl,
-    )
-    signal_vals = np.asarray(getattr(signal_wl, "value", signal_wl), dtype=float)
-
-    read_noise = calculate_read_noise(
-        num_exposures=num_exposures,
-        num_pix=num_pixels,
-        read_noise_per_pixel_per_exposure=read_noise_per_pixel,
-    )
-    dark_current_noise = calculate_dark_current_noise(
-        dark_current=dark_current,
-        integration_time=integration_time,
-        num_pix=num_pixels,
-    )
-    background_noise_wl = calculate_background_noise(
-        wavelength=wl_grid_angstroms,
-        telescope_temp=telescope_temp * u.K,
-        band_total=band_total_wl,
-        integration_time=integration_time,
-        num_pix=num_pixels,
-        emissivity=emissivity_wl,
-        resolving_power=resolving_power_wl,
-        etendue=etendue * u.sr * u.cm ** 2,
-        telescope_area=telescope_area * u.cm ** 2,
-    )
-
-    # Individual noise variances (e^-2). The helpers return squared noise, so the
-    # total noise is the quadrature sum (sqrt of the sum of these variances).
-    # In per-band exposure mode the read and dark-current variances are
-    # per-wavelength arrays rather than scalars.
-    shot_var = np.asarray(calculate_shot_noise(signal_wl).value, dtype=float)
-    background_var = np.asarray(background_noise_wl.value, dtype=float)
-    read_var = np.asarray(read_noise, dtype=float)
-    dark_var = np.asarray(dark_current_noise.value, dtype=float)
-
-    total_noise_wl = np.sqrt(shot_var + background_var + read_var + dark_var)
-
-    # Each noise component (e^-), broadcast to (n_mags, n_wl) so it can be plotted
-    # per magnitude alongside the total noise in the Noise tab. Only shot noise is
-    # magnitude-dependent; the others are constant across magnitude.
-    n_mags = magnitude_array.size
-    n_wl = int(n_wl_points)
-    noise_components = {
-        "Shot": np.sqrt(np.broadcast_to(shot_var, (n_mags, n_wl))),
-        "Background": np.sqrt(np.broadcast_to(background_var, (n_mags, n_wl))),
-        "Read": np.sqrt(np.broadcast_to(read_var, (n_mags, n_wl))),
-        "Dark current": np.sqrt(np.broadcast_to(dark_var, (n_mags, n_wl))),
-    }
-
-    snr_wl = calculate_SNR(signal_vals, total_noise_wl)
-
-    # Per-band SNR vs magnitude: aggregate the per-wavelength SNR within each band's
-    # wavelength range (mirrors the SNR-vs-magnitude curves in testfour.ipynb).
-    snr_per_band = {}
-    for bnd in band_info_dict:
-        mask = band_of_wl == bnd
-        if mask.any():
-            snr_per_band[bnd] = np.nanmedian(snr_wl[:, mask], axis=1)
-        else:
-            snr_per_band[bnd] = np.full(magnitude_array.shape, np.nan)
-
-    mags_to_plot = magnitude_array[:: max(int(mag_skip), 1)]
-
-    return {
-        "wl_grid_um": wl_grid_um,
-        "magnitude_array": magnitude_array,
-        "mags_to_plot": mags_to_plot,
-        "band_info_dict": band_info_dict,
-        "flux": np.asarray(flux_wl, dtype=float),
-        "signal": signal_vals,
-        "noise": total_noise_wl,
-        "noise_components": noise_components,
-        "snr": snr_wl,
-        "snr_per_band": snr_per_band,
-        "telluric_applied": telluric_wave_um is not None,
-        "telluric_wave_um": telluric_wave_um,
-        "telluric_trans": telluric_trans,
-        "slit_result": slit_result,
-        "anchor_band": etc_anchor_band,
-    }
+        )
+    telluric_curve = None
+    if config.telluric.enabled:
+        telluric_curve = query_telluric_curve(
+            telluric_band_specs(config), config.telluric.psg_params()
+        )
+    return run_etc(config, base_spec, components, telluric_curve=telluric_curve)
 
 # ---------------------------------------------------------------------------
 # Dashboard tabs
@@ -1371,9 +1136,16 @@ with tab_telluric:
 etc_result = None
 etc_error = None
 try:
-    etc_result = compute_etc(include_between_bands=show_between_bands_telluric)
+    etc_result = compute_etc(
+        build_etc_config(include_between_bands=show_between_bands_telluric)
+    )
 except Exception as exc:
     etc_error = str(exc)
+
+# Magnitudes drawn as curves in the per-wavelength plots (display-only down-sampling).
+etc_mags_to_plot = (
+    etc_result.magnitude_array[:: max(int(mag_skip), 1)] if etc_result is not None else None
+)
 
 etc_title_suffix = (
     f"{etc_instrument}  |  {model_choice}  |  {base_params_label}"
@@ -1413,26 +1185,26 @@ with tab_signal:
         )
         st.plotly_chart(
             build_etc_figure(
-                etc_result["wl_grid_um"], etc_result["signal"],
-                etc_result["magnitude_array"], etc_result["mags_to_plot"],
-                etc_result["band_info_dict"], "Signal (e⁻)",
+                etc_result.wl_grid_um, etc_result.signal,
+                etc_result.magnitude_array, etc_mags_to_plot,
+                etc_result.band_info_dict, "Signal (e⁻)",
                 f"Signal vs Wavelength  |  {etc_title_suffix}",
-                mag_label=f"{etc_result['anchor_band']}-mag",
+                mag_label=f"{etc_result.anchor_band}-mag",
                 log_y=signal_log_y,
             ),
             width='stretch',
             key="signal_chart",
         )
-        if not etc_result["telluric_applied"]:
+        if not etc_result.telluric_applied:
             st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
-        _mag_label = f"{etc_result['anchor_band']}mag"
+        _mag_label = f"{etc_result.anchor_band}mag"
         signal_export_df = etc_quantity_dataframe(
-            etc_result["wl_grid_um"], etc_result["signal"],
-            etc_result["magnitude_array"], _mag_label, "signal_e-",
+            etc_result.wl_grid_um, etc_result.signal,
+            etc_result.magnitude_array, _mag_label, "signal_e-",
         )
         flux_export_df = etc_quantity_dataframe(
-            etc_result["wl_grid_um"], etc_result["flux"],
-            etc_result["magnitude_array"], _mag_label, "flux_erg_s_cm2_Hz",
+            etc_result.wl_grid_um, etc_result.flux,
+            etc_result.magnitude_array, _mag_label, "flux_erg_s_cm2_Hz",
         )
         csv_download_button(
             pd.concat([signal_export_df, flux_export_df.drop(columns="wavelength_um")], axis=1),
@@ -1458,8 +1230,8 @@ with tab_noise:
             help="Overlay shot, background, read, and dark-current noise alongside the total noise for a single magnitude.",
         )
         if show_noise_components:
-            mag_array = etc_result["magnitude_array"]
-            noise_mag_label = f"{etc_result['anchor_band']}-mag"
+            mag_array = etc_result.magnitude_array
+            noise_mag_label = f"{etc_result.anchor_band}-mag"
             sel_mag = st.selectbox(
                 "Magnitude for component breakdown",
                 options=list(mag_array),
@@ -1471,13 +1243,13 @@ with tab_noise:
             mag_idx = int(np.argmin(np.abs(mag_array - sel_mag)))
             st.plotly_chart(
                 build_noise_components_figure(
-                    etc_result["wl_grid_um"],
-                    etc_result["noise"][mag_idx],
+                    etc_result.wl_grid_um,
+                    etc_result.noise[mag_idx],
                     {
                         name: arr[mag_idx]
-                        for name, arr in etc_result["noise_components"].items()
+                        for name, arr in etc_result.noise_components.items()
                     },
-                    etc_result["band_info_dict"],
+                    etc_result.band_info_dict,
                     f"Noise components @ {noise_mag_label} = {mag_array[mag_idx]:.2f}  |  {etc_title_suffix}",
                     log_y=noise_log_y,
                 ),
@@ -1487,24 +1259,24 @@ with tab_noise:
         else:
             st.plotly_chart(
                 build_etc_figure(
-                    etc_result["wl_grid_um"], etc_result["noise"],
-                    etc_result["magnitude_array"], etc_result["mags_to_plot"],
-                    etc_result["band_info_dict"], "Noise (e⁻)",
+                    etc_result.wl_grid_um, etc_result.noise,
+                    etc_result.magnitude_array, etc_mags_to_plot,
+                    etc_result.band_info_dict, "Noise (e⁻)",
                     f"Noise vs Wavelength  |  {etc_title_suffix}",
-                    mag_label=f"{etc_result['anchor_band']}-mag",
+                    mag_label=f"{etc_result.anchor_band}-mag",
                     log_y=noise_log_y,
                 ),
                 width='stretch',
                 key="noise_chart",
             )
-        _mag_label = f"{etc_result['anchor_band']}mag"
+        _mag_label = f"{etc_result.anchor_band}mag"
         noise_export_df = etc_quantity_dataframe(
-            etc_result["wl_grid_um"], etc_result["noise"],
-            etc_result["magnitude_array"], _mag_label, "total_noise_e-",
+            etc_result.wl_grid_um, etc_result.noise,
+            etc_result.magnitude_array, _mag_label, "total_noise_e-",
         )
-        for _name, _arr in etc_result["noise_components"].items():
+        for _name, _arr in etc_result.noise_components.items():
             _comp_df = etc_quantity_dataframe(
-                etc_result["wl_grid_um"], _arr, etc_result["magnitude_array"],
+                etc_result.wl_grid_um, _arr, etc_result.magnitude_array,
                 _mag_label, f"{_name.lower().replace(' ', '_')}_noise_e-",
             )
             noise_export_df = pd.concat(
@@ -1529,11 +1301,11 @@ with tab_snr:
         )
         st.plotly_chart(
             build_etc_figure(
-                etc_result["wl_grid_um"], etc_result["snr"],
-                etc_result["magnitude_array"], etc_result["mags_to_plot"],
-                etc_result["band_info_dict"], "SNR",
+                etc_result.wl_grid_um, etc_result.snr,
+                etc_result.magnitude_array, etc_mags_to_plot,
+                etc_result.band_info_dict, "SNR",
                 f"SNR vs Wavelength  |  {etc_title_suffix}",
-                mag_label=f"{etc_result['anchor_band']}-mag",
+                mag_label=f"{etc_result.anchor_band}-mag",
                 log_y=snr_log_y,
             ),
             width='stretch',
@@ -1541,8 +1313,8 @@ with tab_snr:
         )
         csv_download_button(
             etc_quantity_dataframe(
-                etc_result["wl_grid_um"], etc_result["snr"],
-                etc_result["magnitude_array"], f"{etc_result['anchor_band']}mag", "snr",
+                etc_result.wl_grid_um, etc_result.snr,
+                etc_result.magnitude_array, f"{etc_result.anchor_band}mag", "snr",
             ),
             f"{etc_instrument}_snr_vs_wavelength.csv",
             "snr_csv",
@@ -1561,10 +1333,10 @@ with tab_snr_mag:
         )
         st.plotly_chart(
             build_snr_vs_mag_figure(
-                etc_result["magnitude_array"], etc_result["snr_per_band"],
-                etc_result["band_info_dict"],
+                etc_result.magnitude_array, etc_result.snr_per_band,
+                etc_result.band_info_dict,
                 f"SNR vs Magnitude  |  {etc_title_suffix}",
-                mag_label=f"{etc_result['anchor_band']}-mag",
+                mag_label=f"{etc_result.anchor_band}-mag",
                 log_y=snr_mag_log_y,
             ),
             width='stretch',
@@ -1576,8 +1348,8 @@ with tab_snr_mag:
         csv_download_button(
             pd.DataFrame(
                 {
-                    f"{etc_result['anchor_band']}mag": etc_result["magnitude_array"],
-                    **{f"snr_{bnd}": vals for bnd, vals in etc_result["snr_per_band"].items()},
+                    f"{etc_result.anchor_band}mag": etc_result.magnitude_array,
+                    **{f"snr_{bnd}": vals for bnd, vals in etc_result.snr_per_band.items()},
                 }
             ),
             f"{etc_instrument}_snr_vs_magnitude.csv",
@@ -1589,7 +1361,7 @@ with tab_snr_mag:
 
 with tab_telluric:
     if etc_result is not None:
-        if etc_result["telluric_wave_um"] is not None:
+        if etc_result.telluric_wave_um is not None:
             telluric_log_y = st.checkbox(
                 "Log scale (y-axis)",
                 value=False,
@@ -1598,9 +1370,9 @@ with tab_telluric:
             )
             st.plotly_chart(
                 build_telluric_figure(
-                    etc_result["telluric_wave_um"],
-                    etc_result["telluric_trans"],
-                    etc_result["band_info_dict"],
+                    etc_result.telluric_wave_um,
+                    etc_result.telluric_trans,
+                    etc_result.band_info_dict,
                     f"PSG Telluric Transmittance  |  {etc_instrument}",
                     log_y=telluric_log_y,
                 ),
@@ -1615,8 +1387,8 @@ with tab_telluric:
             csv_download_button(
                 pd.DataFrame(
                     {
-                        "wavelength_um": etc_result["telluric_wave_um"],
-                        "transmittance": etc_result["telluric_trans"],
+                        "wavelength_um": etc_result.telluric_wave_um,
+                        "transmittance": etc_result.telluric_trans,
                     }
                 ),
                 f"{etc_instrument}_telluric_transmittance.csv",
@@ -1633,7 +1405,7 @@ with tab_telluric:
 
 with tab_slit:
     if etc_result is not None:
-        if etc_result["slit_result"] is not None:
+        if etc_result.slit_result is not None:
             slit_mode_label = slit_info.get("mode", "seeing") if slit_info else "?"
             slit_log_y = st.checkbox(
                 "Log scale (y-axis)",
@@ -1643,9 +1415,9 @@ with tab_slit:
             )
             st.plotly_chart(
                 build_slit_throughput_figure(
-                    etc_result["wl_grid_um"],
-                    etc_result["slit_result"],
-                    etc_result["band_info_dict"],
+                    etc_result.wl_grid_um,
+                    etc_result.slit_result,
+                    etc_result.band_info_dict,
                     f"Slit Throughput ({slit_mode_label} mode)  |  {etc_instrument}",
                     log_y=slit_log_y,
                 ),
@@ -1669,9 +1441,9 @@ with tab_slit:
                         "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
                         "θ_tot = √(θ_seeing² + θ_diff²)."
                     )
-            _slit = etc_result["slit_result"]
+            _slit = etc_result.slit_result
             _slit_export = {
-                "wavelength_um": etc_result["wl_grid_um"],
+                "wavelength_um": etc_result.wl_grid_um,
                 "slit_throughput": _slit["throughput"],
                 "slit_transmission": _slit["slit_transmission"],
                 "theta_diff_arcsec": _slit["theta_diff_arcsec"],
