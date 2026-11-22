@@ -23,6 +23,12 @@ from GMTNIRS_ETC.file_handling import (
 from GMTNIRS_ETC.models import MODEL_GRIDS, apply_post_processing, slice_custom_spectrum
 from GMTNIRS_ETC.photometry_utils import build_composite_spectrum
 
+# Errors expected from user input or the environment: a malformed or non-overlapping
+# CSV, a band the spectrum does not cover, an invalid ETC configuration (ValueError),
+# or a missing model file / failed download (OSError). The dashboard reports these
+# with a short message; anything else is a bug and is shown with its full traceback.
+EXPECTED_ERRORS = (ValueError, OSError)
+
 # The list of instruments and their per-band / telescope parameters are read from
 # the instrumental-config registry and the per-instrument JSON files under
 # data/instrumental_configs/ (see GMTNIRS_ETC.file_handling).
