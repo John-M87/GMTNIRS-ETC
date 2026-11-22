@@ -1,0 +1,307 @@
+"""Streamlit entry point of the Gollum Spectrum Explorer / ETC dashboard.
+
+Run with ``streamlit run src/GMTNIRS_ETC/dashboard/app.py``.
+
+The page is built in four stages, with data passed explicitly between them:
+``build_page_layout`` creates every page-level container, the panels fill
+theirs and return their inputs as dataclasses, the cached functions compute the
+spectrum and the ETC result, and the tabs render them.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+import astropy.units as u
+import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
+
+from GMTNIRS_ETC.dashboard.cache import (
+    EXPECTED_ERRORS,
+    build_composite,
+    compute_etc,
+    load_processed_spectrum,
+    load_raw_spectrum,
+    parse_custom_csv_cached,
+)
+from GMTNIRS_ETC.dashboard.labels import (
+    MSG_ANCHOR_COVERAGE,
+    MSG_COMPOSITE_FAILED,
+    MSG_EMPTY_SPECTRUM,
+    MSG_LOAD_FAILED,
+    MSG_UPLOAD_BASE_CSV,
+    MSG_WL_RANGE_INVALID,
+)
+from GMTNIRS_ETC.dashboard.panels.etc_panel import EtcExpanders, EtcPanel, render_etc_panel
+from GMTNIRS_ETC.dashboard.panels.model_panel import ModelPanel, render_model_panel
+from GMTNIRS_ETC.dashboard.tabs.common import DashboardContext
+from GMTNIRS_ETC.dashboard.tabs.etc_tabs import (
+    render_noise_tab,
+    render_signal_tab,
+    render_slit_tab,
+    render_snr_mag_tab,
+    render_snr_tab,
+    render_telluric_controls,
+    render_telluric_tab,
+)
+from GMTNIRS_ETC.dashboard.tabs.model_tab import DisplaySpectrum, render_model_tab
+from GMTNIRS_ETC.dashboard.tabs.readme_tab import render_readme_tab
+from GMTNIRS_ETC.models import composite_component_labels, prepare_display_spectrum
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Page layout
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Tabs:
+    """The dashboard tabs (their order on the page is set in build_page_layout)."""
+
+    snr: DeltaGenerator
+    snr_mag: DeltaGenerator
+    model: DeltaGenerator
+    signal: DeltaGenerator
+    noise: DeltaGenerator
+    telluric: DeltaGenerator
+    slit: DeltaGenerator
+    readme: DeltaGenerator
+
+
+@dataclass(frozen=True)
+class PageLayout:
+    """Every page-level container, created by build_page_layout in visual order."""
+
+    model_header: DeltaGenerator  # slot in the left box: base-model picker + wavelength row
+    postproc_box: DeltaGenerator  # "Post-Processing" expander in the left box
+    components_box: DeltaGenerator  # "Additional model components" expander in the left box
+    etc_header: DeltaGenerator  # slot in the right box: instrument / bands / reference band
+    etc_expanders: EtcExpanders  # magnitude range, telescope & detector, exposure, wavelength grid, PSG telluric, slit throughput
+    messages: DeltaGenerator  # page-level errors, warnings and infos, between the control boxes and the tabs
+    # Creates the tabs in their reserved slot and returns them. Called only once the
+    # page is known to render (after the early st.stop() checks), so a stopped page shows no empty tabs.
+    open_tabs: Callable[[], Tabs]
+
+
+def build_page_layout() -> PageLayout:
+    """Create every page-level container in visual order.
+
+    Within a container, elements appear in the order they are created, not the
+    order they are filled, so this function fixes the page structure and the
+    panels and tabs fill the containers afterwards. Rearranging the page is an
+    edit to this function only.
+    """
+    controls_left, controls_right = st.columns(2)
+
+    model_box = controls_left.container(border=True)
+    model_box.subheader("Spectral Model")
+    model_header = model_box.container()
+    postproc_box = model_box.expander("Post-Processing")
+    components_box = model_box.expander("Additional model components")
+
+    etc_box = controls_right.container(border=True)
+    etc_box.subheader("ETC (Signal / Noise / SNR)")
+    etc_header = etc_box.container()
+    expander_row_1 = etc_box.columns(2)
+    magnitude = expander_row_1[0].expander("Magnitude range")
+    telescope = expander_row_1[1].expander("Telescope & detector")
+    expander_row_2 = etc_box.columns(2)
+    exposure = expander_row_2[0].expander("Exposure")
+    wavelength_grid = expander_row_2[1].expander("Wavelength grid")
+    telluric = etc_box.expander("PSG telluric parameters")
+    slit = etc_box.expander("Slit throughput")
+
+    messages = st.container()
+    tabs_slot = st.container()
+    tab_labels = {
+        "snr": "SNR",
+        "snr_mag": "SNR vs Mag",
+        "model": "Model",
+        "signal": "Signal",
+        "noise": "Noise",
+        "telluric": "Telluric",
+        "slit": "Slit Throughput",
+        "readme": "Readme",
+    }
+
+    def open_tabs():
+        return Tabs(**dict(zip(tab_labels, tabs_slot.tabs(list(tab_labels.values())), strict=True)))
+
+    return PageLayout(
+        model_header=model_header,
+        postproc_box=postproc_box,
+        components_box=components_box,
+        etc_header=etc_header,
+        etc_expanders=EtcExpanders(
+            magnitude=magnitude,
+            telescope=telescope,
+            exposure=exposure,
+            wavelength_grid=wavelength_grid,
+            telluric=telluric,
+            slit=slit,
+        ),
+        messages=messages,
+        open_tabs=open_tabs,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Model spectrum and ETC run
+# ---------------------------------------------------------------------------
+def _component_cache_keys(model: ModelPanel):
+    """``(ModelSpec, contrast)`` pairs of the additional components (cache keys)."""
+    return tuple((comp.spec, comp.contrast) for comp in model.components)
+
+
+def warn_if_missing_anchor_coverage(container, spec, label, band_cfg, anchor_band):
+    """Warn when a custom-CSV model does not cover the magnitude reference band.
+
+    Magnitude anchoring (used by composites and the ETC) integrates the spectrum
+    over the anchor band's filter curve; a spectrum that does not span the band
+    yields NaN or unreliable scaling.
+    """
+    if not band_cfg:
+        return
+    try:
+        full_spec = parse_custom_csv_cached(spec.csv_bytes, spec.csv_wl_unit)
+    except ValueError:
+        return  # parse errors are reported at load time
+    wl_values = full_spec.wavelength.to_value(u.angstrom)
+    band_lo = float(band_cfg["wl_range_lo_um"]) * 1e4
+    band_hi = float(band_cfg["wl_range_hi_um"]) * 1e4
+    if wl_values.min() > band_lo or wl_values.max() < band_hi:
+        container.warning(
+            MSG_ANCHOR_COVERAGE.format(
+                label=label, wl_min=wl_values.min(), wl_max=wl_values.max(), anchor_band=anchor_band, band_lo=band_lo, band_hi=band_hi
+            )
+        )
+
+
+def prepare_model_spectrum(messages: DeltaGenerator, model: ModelPanel, etc: EtcPanel) -> DisplaySpectrum:
+    """Validate the model inputs, load the (composite) spectrum and prepare it for display.
+
+    Problems are reported in ``messages``; the ones that leave nothing to show
+    stop the script run. A failed composite falls back to the base model.
+    """
+    base = model.base
+    anchor_band = etc.config.anchor_band
+    if model.wl_lo >= model.wl_hi:
+        messages.error(MSG_WL_RANGE_INVALID)
+        st.stop()
+    if base.is_custom and base.csv_bytes is None:
+        messages.info(MSG_UPLOAD_BASE_CSV)
+        st.stop()
+
+    # Warn early when a custom model cannot cover the magnitude reference band.
+    anchor_band_cfg = etc.bands_info.get(anchor_band)
+    if base.is_custom:
+        warn_if_missing_anchor_coverage(messages, base, "The custom base model", anchor_band_cfg, anchor_band)
+    for comp in model.components:
+        if comp.spec.is_custom:
+            warn_if_missing_anchor_coverage(messages, comp.spec, f"Component {comp.id}", anchor_band_cfg, anchor_band)
+
+    try:
+        raw = load_raw_spectrum(base, model.wl_lo, model.wl_hi)
+    except EXPECTED_ERRORS as exc:
+        messages.error(MSG_LOAD_FAILED.format(exc=exc))
+        st.stop()
+    if raw.flux.value.size == 0:
+        messages.error(MSG_EMPTY_SPECTRUM.format(wl_lo=model.wl_lo, wl_hi=model.wl_hi))
+        st.stop()
+
+    # The same post-processed spectrum feeds the ETC pipeline (see compute_etc).
+    processed = load_processed_spectrum(base, model.wl_lo, model.wl_hi)
+
+    # Composite: each component is anchored in the magnitude reference band (base at
+    # delta-mag 0, companions at their contrast), so the composite flux is in anchored
+    # zero-point units rather than the raw model units.
+    components = ()
+    if model.components:
+        try:
+            composite, anchored = build_composite(base, _component_cache_keys(model), model.wl_lo, model.wl_hi, anchor_band)
+            components = tuple(zip(composite_component_labels(base, model.components), anchored, strict=True))
+            processed = composite
+        except EXPECTED_ERRORS as exc:
+            messages.warning(MSG_COMPOSITE_FAILED.format(exc=exc))
+
+    wavelength, flux, display_flux_scale, flux_label = prepare_display_spectrum(
+        processed,
+        normalize=model.normalize,
+        norm_scalar=model.norm_scalar,
+        composite_active=bool(components),
+        anchor_band=anchor_band,
+    )
+    # Wavelength ranges (in microns) of the selected bands, highlighted in the plot.
+    band_ranges = {
+        bnd: (
+            float(etc.bands_info[bnd]["wl_range_lo_um"]),
+            float(etc.bands_info[bnd]["wl_range_hi_um"]),
+            etc.bands_info[bnd].get("color", "#888888"),
+        )
+        for bnd in etc.config.bands
+    }
+    return DisplaySpectrum(
+        wavelength=wavelength,
+        flux=flux,
+        flux_label=flux_label,
+        display_flux_scale=display_flux_scale,
+        band_ranges=band_ranges,
+        components=components,
+    )
+
+
+def run_etc_safely(config, model: ModelPanel):
+    """Run the cached ETC; return ``(result, None)`` or ``(None, exception)``.
+
+    A failure is reported in every ETC tab while the Model tab keeps working;
+    unexpected errors are also logged with their traceback.
+    """
+    try:
+        return compute_etc(config, model.base, _component_cache_keys(model)), None
+    except Exception as exc:
+        if not isinstance(exc, EXPECTED_ERRORS):
+            logger.exception("ETC computation failed")
+        return None, exc
+
+
+# ---------------------------------------------------------------------------
+# Page
+# ---------------------------------------------------------------------------
+def main():
+    st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
+    layout = build_page_layout()
+
+    # The ETC panel renders first: the model panel's components use its reference band.
+    etc = render_etc_panel(layout.etc_header, layout.etc_expanders)
+    model = render_model_panel(layout.model_header, layout.postproc_box, layout.components_box, anchor_band=etc.config.anchor_band)
+    spectrum = prepare_model_spectrum(layout.messages, model, etc)
+
+    tabs = layout.open_tabs()
+    render_model_tab(tabs.model, spectrum, model)
+
+    # The Telluric tab's controls change the ETC computation, so they are drawn before it runs.
+    include_between_bands = render_telluric_controls(tabs.telluric)
+    config = replace(etc.config, telluric=replace(etc.config.telluric, include_between_bands=include_between_bands))
+    result, error = run_etc_safely(config, model)
+
+    ctx = DashboardContext(
+        instrument_name=etc.instrument_name,
+        title_suffix=f"{etc.instrument_name}  |  {model.base.model}  |  {model.base.params_label}",
+        # Magnitudes drawn as curves in the per-wavelength plots (display-only down-sampling).
+        mags_to_plot=result.magnitude_array[:: max(etc.mag_skip, 1)] if result is not None else None,
+        slit_info=etc.slit_info,
+        slit_params=etc.config.slit,
+    )
+    render_signal_tab(tabs.signal, result, error, ctx)
+    render_noise_tab(tabs.noise, result, error, ctx)
+    render_snr_tab(tabs.snr, result, error, ctx)
+    render_snr_mag_tab(tabs.snr_mag, result, error, ctx)
+    render_telluric_tab(tabs.telluric, result, error, ctx)
+    render_slit_tab(tabs.slit, result, error, ctx)
+    render_readme_tab(tabs.readme)
+
+
+if __name__ == "__main__":
+    main()

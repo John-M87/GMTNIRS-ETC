@@ -54,7 +54,7 @@ pytest
 ## Launching the GUI
 
 From the repository root, with the environment activated, run
-`streamlit run src/GMTNIRS_ETC/dashboard/dashboard.py`. The dashboard opens in your browser at <http://localhost:8501>.
+`streamlit run src/GMTNIRS_ETC/dashboard/app.py`. The dashboard opens in your browser at <http://localhost:8501>.
 
 ## PSG setup (optional, for telluric models)
 

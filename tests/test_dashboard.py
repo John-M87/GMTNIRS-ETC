@@ -18,7 +18,7 @@ from conftest import make_flat_spectrum
 from GMTNIRS_ETC import models
 from GMTNIRS_ETC.dashboard import cache
 
-DASHBOARD = Path(__file__).resolve().parents[1] / "src" / "GMTNIRS_ETC" / "dashboard" / "dashboard.py"
+DASHBOARD = Path(__file__).resolve().parents[1] / "src" / "GMTNIRS_ETC" / "dashboard" / "app.py"
 TIMEOUT = 120
 
 ETC_TAB_COUNT = 6  # SNR, SNR vs Mag, Signal, Noise, Telluric, Slit Throughput
