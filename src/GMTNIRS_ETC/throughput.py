@@ -48,8 +48,10 @@ def get_throughput_per_band(throughput_data_df_formatted: pd.DataFrame, bands: l
 
 
 if __name__ == "__main__":
+    from GMTNIRS_ETC.file_handling import THROUGHPUT_DIR
+
     # Load the throughput data
-    df = load_throughput_data("/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv")
+    df = load_throughput_data(THROUGHPUT_DIR / "GMTNIRS" / "GMTNIRS_Throughput.csv")
     # Format the throughput data
     df_formatted = format_throughput_data(df)
     thrpt_per_band = get_throughput_per_band(df_formatted)

@@ -365,11 +365,10 @@ if __name__ == "__main__":
         },
     }
 
+    from GMTNIRS_ETC.file_handling import THROUGHPUT_DIR
     from GMTNIRS_ETC.throughput import format_throughput_data, get_throughput_per_band, load_throughput_data
 
-    throughput_data_df = load_throughput_data(
-        "/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv"
-    )
+    throughput_data_df = load_throughput_data(THROUGHPUT_DIR / "GMTNIRS" / "GMTNIRS_Throughput.csv")
     throughput_data_df_formatted = format_throughput_data(throughput_data_df, bands=list(BAND_INFO_DICT.keys()))
     total_throughput = get_throughput_per_band(throughput_data_df_formatted, bands=list(BAND_INFO_DICT.keys()))
     for band in BAND_INFO_DICT.keys():
