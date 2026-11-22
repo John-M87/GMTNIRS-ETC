@@ -1032,8 +1032,23 @@ tab_snr, tab_snr_mag, tab_model, tab_signal, tab_noise, tab_telluric, tab_slit, 
 
 
 # ---------------------------------------------------------------------------
-# CSV export helpers
+# Tab helpers (CSV export, log-scale toggle, charts)
 # ---------------------------------------------------------------------------
+def log_scale_toggle(name, axis, default=False):
+    """The per-tab "Log scale (y-axis)" checkbox (session-state key <name>_log_y)."""
+    return st.checkbox(
+        "Log scale (y-axis)",
+        value=default,
+        key=f"{name}_log_y",
+        help=f"Plot the {axis} axis on a logarithmic scale.",
+    )
+
+
+def show_chart(fig, key):
+    """Render a Plotly figure at full width."""
+    st.plotly_chart(fig, width="stretch", key=key)
+
+
 def etc_quantity_dataframe(wl_grid_um, values, magnitude_array, mag_label, value_label):
     """DataFrame with a wavelength column and one column per magnitude.
 
@@ -1112,12 +1127,7 @@ def render_model_tab():
             annotation=dict(font=dict(color=color, size=14)),
         )
 
-    spectrum_log_y = st.checkbox(
-        "Log scale (y-axis)",
-        value=False,
-        key="spectrum_log_y",
-        help="Plot the flux axis on a logarithmic scale.",
-    )
+    spectrum_log_y = log_scale_toggle("spectrum", "flux")
 
     if composite_active and composite_display_components:
         show_components_overlay = st.checkbox(
@@ -1158,7 +1168,7 @@ def render_model_tab():
         legend=dict(orientation="h", y=-0.15),
     )
 
-    st.plotly_chart(fig, width="stretch", key="spectrum_chart")
+    show_chart(fig, "spectrum_chart")
 
     # Parameter summary
     col1, col2, col3, col4, col5 = st.columns(5)
@@ -1245,365 +1255,264 @@ etc_mags_to_plot = etc_result.magnitude_array[:: max(int(mag_skip), 1)] if etc_r
 etc_title_suffix = f"{etc_instrument}  |  {model_choice}  |  {base_params_label}"
 
 
-@st.fragment
-def render_signal_tab():
-    """Signal tab. Display-only widgets here rerun just this fragment, not the whole app."""
-    if etc_result is not None:
-        signal_log_y = st.checkbox(
-            "Log scale (y-axis)",
-            value=False,
-            key="signal_log_y",
-            help="Plot the signal axis on a logarithmic scale.",
+# ---------------------------------------------------------------------------
+# ETC tab helpers
+# ---------------------------------------------------------------------------
+def etc_tab(tab, *, requires=None, missing_message=""):
+    """Decorator that renders ``body(result)`` in ``tab`` as a Streamlit fragment.
+
+    It handles what every ETC tab shares: if the ETC run failed, the error is
+    shown instead of the body; if ``requires`` names an :class:`EtcResult`
+    attribute that is ``None`` (optional data such as the telluric curve or the
+    slit model), ``missing_message`` is shown with ``st.info``. Widgets inside
+    the body rerun only this fragment, not the whole app.
+    """
+
+    def decorator(body):
+        def fragment():
+            if etc_result is None:
+                show_etc_error()
+            elif requires is not None and getattr(etc_result, requires) is None:
+                st.info(missing_message)
+            else:
+                body(etc_result)
+
+        # A distinct name per tab keeps each fragment's identity unambiguous.
+        fragment.__name__ = fragment.__qualname__ = f"{body.__name__}_fragment"
+        with tab:
+            st.fragment(fragment)()
+        return body
+
+    return decorator
+
+
+def mag_axis_label(result):
+    """Magnitude label used in plot legends and titles, e.g. ``K-mag``."""
+    return f"{result.anchor_band}-mag"
+
+
+def quantity_df(result, values, value_label):
+    """CSV table of an ``(n_mags, n_wl)`` ETC quantity: wavelength + one column per magnitude."""
+    return etc_quantity_dataframe(result.wl_grid_um, values, result.magnitude_array, f"{result.anchor_band}mag", value_label)
+
+
+def per_wavelength_figure(result, values, ylabel, quantity, log_y):
+    """Figure of an ``(n_mags, n_wl)`` ETC quantity vs wavelength, one curve per plotted magnitude."""
+    return build_etc_figure(
+        result.wl_grid_um,
+        values,
+        result.magnitude_array,
+        etc_mags_to_plot,
+        result.band_info_dict,
+        ylabel,
+        f"{quantity} vs Wavelength  |  {etc_title_suffix}",
+        mag_label=mag_axis_label(result),
+        log_y=log_y,
+    )
+
+
+# ---------------------------------------------------------------------------
+# ETC tabs
+# ---------------------------------------------------------------------------
+@etc_tab(tab_signal)
+def render_signal_tab(result):
+    log_y = log_scale_toggle("signal", "signal")
+    show_chart(per_wavelength_figure(result, result.signal, "Signal (e⁻)", "Signal", log_y), "signal_chart")
+    if not result.telluric_applied:
+        st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
+
+    def signal_flux_df():
+        signal_df = quantity_df(result, result.signal, "signal_e-")
+        flux_df = quantity_df(result, result.flux, "flux_erg_s_cm2_Hz")
+        return pd.concat([signal_df, flux_df.drop(columns="wavelength_um")], axis=1)
+
+    csv_download_button(
+        signal_flux_df,
+        f"{etc_instrument}_signal_flux_vs_wavelength.csv",
+        "signal_csv",
+        label="Download signal + flux CSV",
+    )
+
+
+@etc_tab(tab_noise)
+def render_noise_tab(result):
+    log_y = log_scale_toggle("noise", "noise")
+    show_components = st.checkbox(
+        "Show individual noise components",
+        value=False,
+        key="noise_components_toggle",
+        help="Overlay shot, background, read, and dark-current noise alongside the total noise for a single magnitude.",
+    )
+    if show_components:
+        mag_array = result.magnitude_array
+        sel_mag = st.selectbox(
+            "Magnitude for component breakdown",
+            options=list(mag_array),
+            index=0,
+            format_func=lambda m: f"{m:.2f}",
+            key="noise_components_mag",
+            help="Shot noise depends on magnitude; read, dark-current, and background noise do not.",
         )
-        st.plotly_chart(
-            build_etc_figure(
-                etc_result.wl_grid_um,
-                etc_result.signal,
-                etc_result.magnitude_array,
-                etc_mags_to_plot,
-                etc_result.band_info_dict,
-                "Signal (e⁻)",
-                f"Signal vs Wavelength  |  {etc_title_suffix}",
-                mag_label=f"{etc_result.anchor_band}-mag",
-                log_y=signal_log_y,
+        mag_idx = int(np.argmin(np.abs(mag_array - sel_mag)))
+        show_chart(
+            build_noise_components_figure(
+                result.wl_grid_um,
+                result.noise[mag_idx],
+                {name: arr[mag_idx] for name, arr in result.noise_components.items()},
+                result.band_info_dict,
+                f"Noise components @ {mag_axis_label(result)} = {mag_array[mag_idx]:.2f}  |  {etc_title_suffix}",
+                log_y=log_y,
             ),
-            width="stretch",
-            key="signal_chart",
-        )
-        if not etc_result.telluric_applied:
-            st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
-
-        def signal_flux_df():
-            mag_label = f"{etc_result.anchor_band}mag"
-            signal_df = etc_quantity_dataframe(
-                etc_result.wl_grid_um,
-                etc_result.signal,
-                etc_result.magnitude_array,
-                mag_label,
-                "signal_e-",
-            )
-            flux_df = etc_quantity_dataframe(
-                etc_result.wl_grid_um,
-                etc_result.flux,
-                etc_result.magnitude_array,
-                mag_label,
-                "flux_erg_s_cm2_Hz",
-            )
-            return pd.concat([signal_df, flux_df.drop(columns="wavelength_um")], axis=1)
-
-        csv_download_button(
-            signal_flux_df,
-            f"{etc_instrument}_signal_flux_vs_wavelength.csv",
-            "signal_csv",
-            label="Download signal + flux CSV",
+            "noise_components_chart",
         )
     else:
-        show_etc_error()
+        show_chart(per_wavelength_figure(result, result.noise, "Noise (e⁻)", "Noise", log_y), "noise_chart")
+
+    def noise_df():
+        df = quantity_df(result, result.noise, "total_noise_e-")
+        for name, arr in result.noise_components.items():
+            comp_df = quantity_df(result, arr, f"{name.lower().replace(' ', '_')}_noise_e-")
+            df = pd.concat([df, comp_df.drop(columns="wavelength_um")], axis=1)
+        return df
+
+    csv_download_button(
+        noise_df,
+        f"{etc_instrument}_noise_vs_wavelength.csv",
+        "noise_csv",
+        label="Download noise CSV (total + components)",
+    )
 
 
-with tab_signal:
-    render_signal_tab()
+@etc_tab(tab_snr)
+def render_snr_tab(result):
+    log_y = log_scale_toggle("snr", "SNR")
+    show_chart(per_wavelength_figure(result, result.snr, "SNR", "SNR", log_y), "snr_chart")
+    csv_download_button(
+        lambda: quantity_df(result, result.snr, "snr"),
+        f"{etc_instrument}_snr_vs_wavelength.csv",
+        "snr_csv",
+        label="Download SNR CSV",
+    )
 
 
-@st.fragment
-def render_noise_tab():
-    """Noise tab (total or per-component). Display-only widgets here rerun just this fragment, not the whole app."""
-    if etc_result is not None:
-        noise_log_y = st.checkbox(
-            "Log scale (y-axis)",
-            value=False,
-            key="noise_log_y",
-            help="Plot the noise axis on a logarithmic scale.",
-        )
-        show_noise_components = st.checkbox(
-            "Show individual noise components",
-            value=False,
-            key="noise_components_toggle",
-            help="Overlay shot, background, read, and dark-current noise alongside the total noise for a single magnitude.",
-        )
-        if show_noise_components:
-            mag_array = etc_result.magnitude_array
-            noise_mag_label = f"{etc_result.anchor_band}-mag"
-            sel_mag = st.selectbox(
-                "Magnitude for component breakdown",
-                options=list(mag_array),
-                index=0,
-                format_func=lambda m: f"{m:.2f}",
-                key="noise_components_mag",
-                help="Shot noise depends on magnitude; read, dark-current, and background noise do not.",
-            )
-            mag_idx = int(np.argmin(np.abs(mag_array - sel_mag)))
-            st.plotly_chart(
-                build_noise_components_figure(
-                    etc_result.wl_grid_um,
-                    etc_result.noise[mag_idx],
-                    {name: arr[mag_idx] for name, arr in etc_result.noise_components.items()},
-                    etc_result.band_info_dict,
-                    f"Noise components @ {noise_mag_label} = {mag_array[mag_idx]:.2f}  |  {etc_title_suffix}",
-                    log_y=noise_log_y,
-                ),
-                width="stretch",
-                key="noise_components_chart",
-            )
-        else:
-            st.plotly_chart(
-                build_etc_figure(
-                    etc_result.wl_grid_um,
-                    etc_result.noise,
-                    etc_result.magnitude_array,
-                    etc_mags_to_plot,
-                    etc_result.band_info_dict,
-                    "Noise (e⁻)",
-                    f"Noise vs Wavelength  |  {etc_title_suffix}",
-                    mag_label=f"{etc_result.anchor_band}-mag",
-                    log_y=noise_log_y,
-                ),
-                width="stretch",
-                key="noise_chart",
-            )
-
-        def noise_df():
-            mag_label = f"{etc_result.anchor_band}mag"
-            df = etc_quantity_dataframe(
-                etc_result.wl_grid_um,
-                etc_result.noise,
-                etc_result.magnitude_array,
-                mag_label,
-                "total_noise_e-",
-            )
-            for name, arr in etc_result.noise_components.items():
-                comp_df = etc_quantity_dataframe(
-                    etc_result.wl_grid_um,
-                    arr,
-                    etc_result.magnitude_array,
-                    mag_label,
-                    f"{name.lower().replace(' ', '_')}_noise_e-",
-                )
-                df = pd.concat([df, comp_df.drop(columns="wavelength_um")], axis=1)
-            return df
-
-        csv_download_button(
-            noise_df,
-            f"{etc_instrument}_noise_vs_wavelength.csv",
-            "noise_csv",
-            label="Download noise CSV (total + components)",
-        )
-    else:
-        show_etc_error()
-
-
-with tab_noise:
-    render_noise_tab()
-
-
-@st.fragment
-def render_snr_tab():
-    """SNR vs wavelength tab. Display-only widgets here rerun just this fragment, not the whole app."""
-    if etc_result is not None:
-        snr_log_y = st.checkbox(
-            "Log scale (y-axis)",
-            value=False,
-            key="snr_log_y",
-            help="Plot the SNR axis on a logarithmic scale.",
-        )
-        st.plotly_chart(
-            build_etc_figure(
-                etc_result.wl_grid_um,
-                etc_result.snr,
-                etc_result.magnitude_array,
-                etc_mags_to_plot,
-                etc_result.band_info_dict,
-                "SNR",
-                f"SNR vs Wavelength  |  {etc_title_suffix}",
-                mag_label=f"{etc_result.anchor_band}-mag",
-                log_y=snr_log_y,
-            ),
-            width="stretch",
-            key="snr_chart",
-        )
-        csv_download_button(
-            lambda: etc_quantity_dataframe(
-                etc_result.wl_grid_um,
-                etc_result.snr,
-                etc_result.magnitude_array,
-                f"{etc_result.anchor_band}mag",
-                "snr",
-            ),
-            f"{etc_instrument}_snr_vs_wavelength.csv",
-            "snr_csv",
-            label="Download SNR CSV",
-        )
-    else:
-        show_etc_error()
-
-
-with tab_snr:
-    render_snr_tab()
-
-
-@st.fragment
-def render_snr_mag_tab():
-    """SNR vs magnitude tab. Display-only widgets here rerun just this fragment, not the whole app."""
-    if etc_result is not None:
-        snr_mag_log_y = st.checkbox(
-            "Log scale (y-axis)",
-            value=True,
-            key="snr_mag_log_y",
-            help="Plot the SNR axis on a logarithmic scale.",
-        )
-        st.plotly_chart(
-            build_snr_vs_mag_figure(
-                etc_result.magnitude_array,
-                etc_result.snr_per_band,
-                etc_result.band_info_dict,
-                f"SNR vs Magnitude  |  {etc_title_suffix}",
-                mag_label=f"{etc_result.anchor_band}-mag",
-                log_y=snr_mag_log_y,
-            ),
-            width="stretch",
-            key="snr_mag_chart",
-        )
-        st.caption("Per-band SNR is the median of the per-wavelength SNR within each band's range.")
-        csv_download_button(
-            lambda: pd.DataFrame(
-                {
-                    f"{etc_result.anchor_band}mag": etc_result.magnitude_array,
-                    **{f"snr_{bnd}": vals for bnd, vals in etc_result.snr_per_band.items()},
-                }
-            ),
-            f"{etc_instrument}_snr_vs_magnitude.csv",
-            "snr_mag_csv",
-            label="Download SNR vs magnitude CSV",
-        )
-    else:
-        show_etc_error()
-
-
-with tab_snr_mag:
-    render_snr_mag_tab()
-
-
-@st.fragment
-def render_telluric_tab():
-    """Telluric tab: transmittance plot and export. Display-only widgets here rerun just this fragment, not the whole app."""
-    if etc_result is not None:
-        if etc_result.telluric_wave_um is not None:
-            telluric_log_y = st.checkbox(
-                "Log scale (y-axis)",
-                value=False,
-                key="telluric_log_y",
-                help="Plot the transmittance axis on a logarithmic scale.",
-            )
-            st.plotly_chart(
-                build_telluric_figure(
-                    etc_result.telluric_wave_um,
-                    etc_result.telluric_trans,
-                    etc_result.band_info_dict,
-                    f"PSG Telluric Transmittance  |  {etc_instrument}",
-                    log_y=telluric_log_y,
-                ),
-                width="stretch",
-                key="telluric_chart",
-            )
-            st.caption(
-                "Total atmospheric transmittance from the Planetary Spectrum Generator. "
-                "Enable 'Show wavelengths between bands' above to also query the gaps "
-                "between bands."
-            )
-            csv_download_button(
-                lambda: pd.DataFrame(
-                    {
-                        "wavelength_um": etc_result.telluric_wave_um,
-                        "transmittance": etc_result.telluric_trans,
-                    }
-                ),
-                f"{etc_instrument}_telluric_transmittance.csv",
-                "telluric_csv",
-                label="Download telluric CSV",
-            )
-        else:
-            st.info(
-                "Enable 'Apply PSG telluric model' in the ETC controls to query and "
-                "display the telluric transmittance (requires a running PSG container)."
-            )
-    else:
-        show_etc_error()
-
-
-with tab_telluric:
-    render_telluric_tab()
-
-
-@st.fragment
-def render_slit_tab():
-    """Slit-throughput tab. Display-only widgets here rerun just this fragment, not the whole app."""
-    if etc_result is not None:
-        if etc_result.slit_result is not None:
-            slit_mode_label = slit_info.get("mode", "seeing") if slit_info else "?"
-            slit_log_y = st.checkbox(
-                "Log scale (y-axis)",
-                value=False,
-                key="slit_log_y",
-                help="Plot the throughput axis on a logarithmic scale.",
-            )
-            st.plotly_chart(
-                build_slit_throughput_figure(
-                    etc_result.wl_grid_um,
-                    etc_result.slit_result,
-                    etc_result.band_info_dict,
-                    f"Slit Throughput ({slit_mode_label} mode)  |  {etc_instrument}",
-                    log_y=slit_log_y,
-                ),
-                width="stretch",
-                key="slit_chart",
-            )
-            if slit_info:
-                if slit_mode_label == "diffraction":
-                    st.caption(
-                        f"Slit width {float(slit_info['slit_width_arcsec']) * 1e3:.0f} mas, "
-                        f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
-                        f"AO wavefront error σ = {slit_wavefront_error:.0f} nm. "
-                        "Transmission = 1 - exp(-(θ_slit/θ_diff)²), multiplied by the "
-                        "Strehl ratio S(λ) = exp(-(2πσ/λ)²)."
-                    )
-                else:
-                    st.caption(
-                        f'Slit width {float(slit_info["slit_width_arcsec"]):.2f}", '
-                        f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
-                        f'seeing {slit_seeing_ref:.2f}" at {slit_seeing_ref_wl:.2f} µm (scaled as λ^-0.2). '
-                        "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
-                        "θ_tot = √(θ_seeing² + θ_diff²)."
-                    )
-            _slit = etc_result.slit_result
-            _slit_export = {
-                "wavelength_um": etc_result.wl_grid_um,
-                "slit_throughput": _slit["throughput"],
-                "slit_transmission": _slit["slit_transmission"],
-                "theta_diff_arcsec": _slit["theta_diff_arcsec"],
-                "theta_tot_arcsec": _slit["theta_tot_arcsec"],
+@etc_tab(tab_snr_mag)
+def render_snr_mag_tab(result):
+    log_y = log_scale_toggle("snr_mag", "SNR", default=True)
+    show_chart(
+        build_snr_vs_mag_figure(
+            result.magnitude_array,
+            result.snr_per_band,
+            result.band_info_dict,
+            f"SNR vs Magnitude  |  {etc_title_suffix}",
+            mag_label=mag_axis_label(result),
+            log_y=log_y,
+        ),
+        "snr_mag_chart",
+    )
+    st.caption("Per-band SNR is the median of the per-wavelength SNR within each band's range.")
+    csv_download_button(
+        lambda: pd.DataFrame(
+            {
+                f"{result.anchor_band}mag": result.magnitude_array,
+                **{f"snr_{bnd}": vals for bnd, vals in result.snr_per_band.items()},
             }
-            if _slit.get("strehl") is not None:
-                _slit_export["strehl"] = _slit["strehl"]
-            if _slit.get("theta_seeing_arcsec") is not None:
-                _slit_export["theta_seeing_arcsec"] = _slit["theta_seeing_arcsec"]
-            csv_download_button(
-                lambda: pd.DataFrame(_slit_export),
-                f"{etc_instrument}_slit_throughput.csv",
-                "slit_csv",
-                label="Download slit throughput CSV",
+        ),
+        f"{etc_instrument}_snr_vs_magnitude.csv",
+        "snr_mag_csv",
+        label="Download SNR vs magnitude CSV",
+    )
+
+
+@etc_tab(
+    tab_telluric,
+    requires="telluric_wave_um",
+    missing_message=(
+        "Enable 'Apply PSG telluric model' in the ETC controls to query and display the telluric transmittance (requires a running PSG container)."
+    ),
+)
+def render_telluric_tab(result):
+    log_y = log_scale_toggle("telluric", "transmittance")
+    show_chart(
+        build_telluric_figure(
+            result.telluric_wave_um,
+            result.telluric_trans,
+            result.band_info_dict,
+            f"PSG Telluric Transmittance  |  {etc_instrument}",
+            log_y=log_y,
+        ),
+        "telluric_chart",
+    )
+    st.caption(
+        "Total atmospheric transmittance from the Planetary Spectrum Generator. "
+        "Enable 'Show wavelengths between bands' above to also query the gaps "
+        "between bands."
+    )
+    csv_download_button(
+        lambda: pd.DataFrame({"wavelength_um": result.telluric_wave_um, "transmittance": result.telluric_trans}),
+        f"{etc_instrument}_telluric_transmittance.csv",
+        "telluric_csv",
+        label="Download telluric CSV",
+    )
+
+
+@etc_tab(
+    tab_slit,
+    requires="slit_result",
+    missing_message=(
+        "Wavelength-dependent slit throughput is disabled (or this instrument "
+        "has no 'slit_info' config); the static 'Slit' row from the throughput "
+        "sheet is being used. Enable it in the 'Slit throughput' ETC expander."
+    ),
+)
+def render_slit_tab(result):
+    slit_mode_label = slit_info.get("mode", "seeing") if slit_info else "?"
+    log_y = log_scale_toggle("slit", "throughput")
+    show_chart(
+        build_slit_throughput_figure(
+            result.wl_grid_um,
+            result.slit_result,
+            result.band_info_dict,
+            f"Slit Throughput ({slit_mode_label} mode)  |  {etc_instrument}",
+            log_y=log_y,
+        ),
+        "slit_chart",
+    )
+    if slit_info:
+        if slit_mode_label == "diffraction":
+            st.caption(
+                f"Slit width {float(slit_info['slit_width_arcsec']) * 1e3:.0f} mas, "
+                f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
+                f"AO wavefront error σ = {slit_wavefront_error:.0f} nm. "
+                "Transmission = 1 - exp(-(θ_slit/θ_diff)²), multiplied by the "
+                "Strehl ratio S(λ) = exp(-(2πσ/λ)²)."
             )
         else:
-            st.info(
-                "Wavelength-dependent slit throughput is disabled (or this instrument "
-                "has no 'slit_info' config); the static 'Slit' row from the throughput "
-                "sheet is being used. Enable it in the 'Slit throughput' ETC expander."
+            st.caption(
+                f'Slit width {float(slit_info["slit_width_arcsec"]):.2f}", '
+                f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
+                f'seeing {slit_seeing_ref:.2f}" at {slit_seeing_ref_wl:.2f} µm (scaled as λ^-0.2). '
+                "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
+                "θ_tot = √(θ_seeing² + θ_diff²)."
             )
-    else:
-        show_etc_error()
+    slit = result.slit_result
+    slit_export = {
+        "wavelength_um": result.wl_grid_um,
+        "slit_throughput": slit["throughput"],
+        "slit_transmission": slit["slit_transmission"],
+        "theta_diff_arcsec": slit["theta_diff_arcsec"],
+        "theta_tot_arcsec": slit["theta_tot_arcsec"],
+    }
+    if slit.get("strehl") is not None:
+        slit_export["strehl"] = slit["strehl"]
+    if slit.get("theta_seeing_arcsec") is not None:
+        slit_export["theta_seeing_arcsec"] = slit["theta_seeing_arcsec"]
+    csv_download_button(
+        lambda: pd.DataFrame(slit_export),
+        f"{etc_instrument}_slit_throughput.csv",
+        "slit_csv",
+        label="Download slit throughput CSV",
+    )
 
-
-with tab_slit:
-    render_slit_tab()
 
 with tab_readme:
     st.markdown(
