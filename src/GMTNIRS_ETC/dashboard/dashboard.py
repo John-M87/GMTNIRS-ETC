@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import astropy.units as u
@@ -80,6 +81,14 @@ CUSTOM_CSV_HELP = (
 # wrapped here with Streamlit caching for the dashboard.
 load_instrument_registry = st.cache_data(show_spinner=False)(_load_instrument_registry)
 load_instrument_config = st.cache_data(show_spinner=False)(_load_instrument_config)
+logger = logging.getLogger(__name__)
+
+# Errors expected from user input or the environment: a malformed or non-overlapping
+# CSV, a band the spectrum does not cover, an invalid ETC configuration (ValueError),
+# or a missing model file / failed download (OSError). These are reported with a
+# short message; anything else is a bug and is shown with its full traceback.
+EXPECTED_ERRORS = (ValueError, OSError)
+
 query_telluric_curve = st.cache_data(show_spinner="Querying PSG telluric model…")(_query_telluric_curve)
 
 # Page config
@@ -236,7 +245,7 @@ etc_instrument = _etc_cols[0].selectbox(
 
 try:
     instrument_config = load_instrument_config(etc_instrument)
-except Exception as exc:
+except EXPECTED_ERRORS as exc:
     etc_box.error(f"Could not load configuration for {etc_instrument}: {exc}")
     st.stop()
 
@@ -737,7 +746,7 @@ def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
         return
     try:
         full_spec = parse_custom_csv_cached(csv_bytes, wl_unit)
-    except Exception:
+    except ValueError:
         return  # parse errors are reported at load time
     wl_values = full_spec.wavelength.to_value(u.angstrom)
     band_lo = float(band_cfg["wl_range_lo_um"]) * 1e4
@@ -752,18 +761,16 @@ def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
 
 
 def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val):
-    """Apply rotational broadening + RV shift with explicit per-component values."""
+    """Apply rotational broadening + RV shift with explicit per-component values.
+
+    Errors are not caught here: a failed step would otherwise leave the spectrum
+    silently unprocessed. The caller decides how to report them.
+    """
     processed_spec = spectrum
     if vsini_val > 0.0:
-        try:
-            processed_spec = processed_spec.rotationally_broaden(vsini_val, u1=u1_val, u2=u2_val)
-        except Exception as exc:
-            st.warning(f"Rotational broadening failed: {exc}")
+        processed_spec = processed_spec.rotationally_broaden(vsini_val, u1=u1_val, u2=u2_val)
     if rv_val != 0.0:
-        try:
-            processed_spec = processed_spec.rv_shift(rv_val)
-        except Exception as exc:
-            st.warning(f"RV shift failed: {exc}")
+        processed_spec = processed_spec.rv_shift(rv_val)
     return processed_spec
 
 
@@ -878,7 +885,7 @@ component_specs = tuple(
 
 try:
     spec = load_raw_spectrum(base_model_spec, wl_lo, wl_hi)
-except Exception as exc:
+except EXPECTED_ERRORS as exc:
     st.error(f"Could not load spectrum: {exc}")
     st.stop()
 
@@ -921,7 +928,7 @@ if extra_components:
         ]
         processed = composite
         composite_active = True
-    except Exception as exc:
+    except EXPECTED_ERRORS as exc:
         st.warning(f"Could not build composite spectrum: {exc}. Showing the base model only.")
 
 wavelength = processed.wavelength.value
@@ -1210,15 +1217,27 @@ with tab_telluric:
 
 # Run the ETC pipeline once; reuse the result across the Signal/Noise/SNR tabs.
 etc_result = None
-etc_error = None
+etc_exception = None
 try:
     etc_result = compute_etc(
         build_etc_config(include_between_bands=show_between_bands_telluric),
         base_model_spec,
         component_specs,
     )
-except Exception as exc:
-    etc_error = str(exc)
+except Exception as exc:  # reported in every ETC tab; the Model tab keeps working
+    etc_exception = exc
+    if not isinstance(exc, EXPECTED_ERRORS):
+        logger.exception("ETC computation failed")
+
+
+def show_etc_error():
+    """Report a failed ETC run: a short message for expected errors, else the traceback."""
+    if isinstance(etc_exception, EXPECTED_ERRORS):
+        st.error(f"Could not compute ETC quantities: {etc_exception}")
+    else:
+        st.error("Unexpected error while computing ETC quantities (details below).")
+        st.exception(etc_exception)
+
 
 # Magnitudes drawn as curves in the per-wavelength plots (display-only down-sampling).
 etc_mags_to_plot = etc_result.magnitude_array[:: max(int(mag_skip), 1)] if etc_result is not None else None
@@ -1279,7 +1298,7 @@ def render_signal_tab():
             label="Download signal + flux CSV",
         )
     else:
-        st.error(f"Could not compute ETC quantities: {etc_error}")
+        show_etc_error()
 
 
 with tab_signal:
@@ -1370,7 +1389,7 @@ def render_noise_tab():
             label="Download noise CSV (total + components)",
         )
     else:
-        st.error(f"Could not compute ETC quantities: {etc_error}")
+        show_etc_error()
 
 
 with tab_noise:
@@ -1415,7 +1434,7 @@ def render_snr_tab():
             label="Download SNR CSV",
         )
     else:
-        st.error(f"Could not compute ETC quantities: {etc_error}")
+        show_etc_error()
 
 
 with tab_snr:
@@ -1457,7 +1476,7 @@ def render_snr_mag_tab():
             label="Download SNR vs magnitude CSV",
         )
     else:
-        st.error(f"Could not compute ETC quantities: {etc_error}")
+        show_etc_error()
 
 
 with tab_snr_mag:
@@ -1508,7 +1527,7 @@ def render_telluric_tab():
                 "display the telluric transmittance (requires a running PSG container)."
             )
     else:
-        st.error(f"Could not compute ETC quantities: {etc_error}")
+        show_etc_error()
 
 
 with tab_telluric:
@@ -1580,7 +1599,7 @@ def render_slit_tab():
                 "sheet is being used. Enable it in the 'Slit throughput' ETC expander."
             )
     else:
-        st.error(f"Could not compute ETC quantities: {etc_error}")
+        show_etc_error()
 
 
 with tab_slit:
