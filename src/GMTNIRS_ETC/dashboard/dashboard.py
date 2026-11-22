@@ -6,7 +6,6 @@ from dataclasses import replace
 import astropy.units as u
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from GMTNIRS_ETC.etc_pipeline import (
@@ -16,6 +15,16 @@ from GMTNIRS_ETC.etc_pipeline import (
     query_telluric_curve as _query_telluric_curve,
     run_etc,
     telluric_band_specs,
+)
+from GMTNIRS_ETC.export import (
+    noise_dataframe,
+    signal_flux_dataframe,
+    slit_dataframe,
+    snr_dataframe,
+    snr_vs_mag_dataframe,
+    spectrum_csv_filename,
+    spectrum_dataframe,
+    telluric_dataframe,
 )
 from GMTNIRS_ETC.file_handling import (
     load_instrument_config as _load_instrument_config,
@@ -44,6 +53,7 @@ from GMTNIRS_ETC.plotting import (
     build_noise_components_figure,
     build_slit_throughput_figure,
     build_snr_vs_mag_figure,
+    build_spectrum_figure,
     build_telluric_figure,
 )
 
@@ -771,18 +781,6 @@ def show_chart(fig, key):
     st.plotly_chart(fig, width="stretch", key=key)
 
 
-def etc_quantity_dataframe(wl_grid_um, values, magnitude_array, mag_label, value_label):
-    """DataFrame with a wavelength column and one column per magnitude.
-
-    ``values`` has shape (n_mags, n_wl) (or (n_wl,), treated as one magnitude).
-    """
-    values = np.atleast_2d(np.asarray(values, dtype=float))
-    data = {"wavelength_um": np.asarray(wl_grid_um, dtype=float)}
-    for i, mag in enumerate(magnitude_array):
-        data[f"{value_label}[{mag_label}={mag:.2f}]"] = values[i]
-    return pd.DataFrame(data)
-
-
 def csv_download_button(make_df, filename, key, label="Download CSV"):
     """Render a download button that exports ``make_df()`` as a CSV file.
 
@@ -809,48 +807,9 @@ def render_model_tab():
         help=("When unchecked, only the wavelengths inside the selected instrument bands are plotted; the band ranges stay highlighted either way."),
     )
 
-    spectrum_flux = flux
-    if not show_between_bands_spectrum and selected_band_ranges:
-        in_band = np.zeros_like(wavelength, dtype=bool)
-        for lo_um, hi_um, _color in selected_band_ranges.values():
-            in_band |= (wavelength >= lo_um * 1e4) & (wavelength <= hi_um * 1e4)
-        spectrum_flux = np.where(in_band, flux, np.nan)
-
-    fig = go.Figure()
-    fig.add_trace(
-        go.Scatter(
-            x=wavelength,
-            y=spectrum_flux,
-            mode="lines",
-            name=(
-                f"Composite ({1 + len(extra_components)} components)"
-                if composite_active
-                else f"{base_params_label}  vsini={vsini:.0f}  RV={rv:+.0f} km/s"
-            ),
-            line=dict(color="#f77f00", width=1.5),
-            hovertemplate="λ = %{x:.4f} Å<br>Flux = %{y:.4g}<extra></extra>",
-        )
-    )
-
-    # Highlight the selected instrument bands that overlap the spectrum range.
-    wl_min, wl_max = float(np.nanmin(wavelength)), float(np.nanmax(wavelength))
-    for bnd, (lo_um, hi_um, color) in selected_band_ranges.items():
-        lo_a, hi_a = lo_um * 1e4, hi_um * 1e4
-        if hi_a < wl_min or lo_a > wl_max:
-            continue
-        fig.add_vrect(
-            x0=max(lo_a, wl_min),
-            x1=min(hi_a, wl_max),
-            fillcolor=color,
-            opacity=0.12,
-            line_width=0,
-            annotation_text=bnd,
-            annotation_position="top",
-            annotation=dict(font=dict(color=color, size=14)),
-        )
-
     spectrum_log_y = log_scale_toggle("spectrum", "flux")
 
+    overlays = []
     if composite_active and composite_display_components:
         show_components_overlay = st.checkbox(
             "Show individual components",
@@ -859,37 +818,23 @@ def render_model_tab():
             help="Overlay each anchored model component alongside the composite.",
         )
         if show_components_overlay:
-            for _label, _comp_spec in composite_display_components:
-                fig.add_trace(
-                    go.Scatter(
-                        x=_comp_spec.wavelength.value,
-                        y=_comp_spec.flux.value * display_flux_scale,
-                        mode="lines",
-                        name=_label,
-                        line=dict(width=1),
-                        opacity=0.65,
-                        hovertemplate="\u03bb = %{x:.4f} \u00c5<br>Flux = %{y:.4g}<extra>" + _label + "</extra>",
-                    )
-                )
+            overlays = [(label, comp.wavelength.value, comp.flux.value * display_flux_scale) for label, comp in composite_display_components]
 
-    fig.update_layout(
-        title=dict(
-            text=f"{model_choice}  |  {base_params_label}",
-            font=dict(size=16),
+    fig = build_spectrum_figure(
+        wavelength,
+        flux,
+        selected_band_ranges,
+        trace_name=(
+            f"Composite ({1 + len(extra_components)} components)"
+            if composite_active
+            else f"{base_params_label}  vsini={vsini:.0f}  RV={rv:+.0f} km/s"
         ),
-        xaxis=dict(title="Wavelength (Å)", showgrid=True, gridcolor="#2e2e2e"),
-        yaxis=dict(
-            title=flux_label,
-            type="log" if spectrum_log_y else "linear",
-            showgrid=True,
-            gridcolor="#2e2e2e",
-        ),
-        template="plotly_dark",
-        hovermode="x unified",
-        height=520,
-        legend=dict(orientation="h", y=-0.15),
+        title=f"{model_choice}  |  {base_params_label}",
+        flux_label=flux_label,
+        log_y=spectrum_log_y,
+        show_between_bands=show_between_bands_spectrum,
+        components=overlays,
     )
-
     show_chart(fig, "spectrum_chart")
 
     # Parameter summary
@@ -910,16 +855,9 @@ def render_model_tab():
     with st.expander("View spectrum data table"):
         df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
         st.dataframe(df_display, width="stretch")
-    if base_model_spec.is_custom:
-        _csv_stem = base_model_spec.csv_name.rsplit(".", 1)[0] if base_model_spec.csv_name else "model"
-        _spectrum_csv_filename = f"Custom_{_csv_stem}_spectrum.csv"
-    else:
-        _spectrum_csv_filename = (
-            f"{model_choice.replace(' ', '_')}_Teff{base_model_spec.teff}_logg{base_model_spec.logg}_Z{base_model_spec.metallicity}_spectrum.csv"
-        )
     csv_download_button(
-        lambda: pd.DataFrame({"wavelength_angstrom": wavelength, "flux": flux}),
-        _spectrum_csv_filename,
+        lambda: spectrum_dataframe(wavelength, flux),
+        spectrum_csv_filename(base_model_spec),
         "spectrum_csv",
         label="Download spectrum CSV",
     )
@@ -1015,11 +953,6 @@ def mag_axis_label(result):
     return f"{result.anchor_band}-mag"
 
 
-def quantity_df(result, values, value_label):
-    """CSV table of an ``(n_mags, n_wl)`` ETC quantity: wavelength + one column per magnitude."""
-    return etc_quantity_dataframe(result.wl_grid_um, values, result.magnitude_array, f"{result.anchor_band}mag", value_label)
-
-
 def per_wavelength_figure(result, values, ylabel, quantity, log_y):
     """Figure of an ``(n_mags, n_wl)`` ETC quantity vs wavelength, one curve per plotted magnitude."""
     return build_etc_figure(
@@ -1045,13 +978,8 @@ def render_signal_tab(result):
     if not result.telluric_applied:
         st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
 
-    def signal_flux_df():
-        signal_df = quantity_df(result, result.signal, "signal_e-")
-        flux_df = quantity_df(result, result.flux, "flux_erg_s_cm2_Hz")
-        return pd.concat([signal_df, flux_df.drop(columns="wavelength_um")], axis=1)
-
     csv_download_button(
-        signal_flux_df,
+        lambda: signal_flux_dataframe(result),
         f"{etc_instrument}_signal_flux_vs_wavelength.csv",
         "signal_csv",
         label="Download signal + flux CSV",
@@ -1092,15 +1020,8 @@ def render_noise_tab(result):
     else:
         show_chart(per_wavelength_figure(result, result.noise, "Noise (e⁻)", "Noise", log_y), "noise_chart")
 
-    def noise_df():
-        df = quantity_df(result, result.noise, "total_noise_e-")
-        for name, arr in result.noise_components.items():
-            comp_df = quantity_df(result, arr, f"{name.lower().replace(' ', '_')}_noise_e-")
-            df = pd.concat([df, comp_df.drop(columns="wavelength_um")], axis=1)
-        return df
-
     csv_download_button(
-        noise_df,
+        lambda: noise_dataframe(result),
         f"{etc_instrument}_noise_vs_wavelength.csv",
         "noise_csv",
         label="Download noise CSV (total + components)",
@@ -1112,7 +1033,7 @@ def render_snr_tab(result):
     log_y = log_scale_toggle("snr", "SNR")
     show_chart(per_wavelength_figure(result, result.snr, "SNR", "SNR", log_y), "snr_chart")
     csv_download_button(
-        lambda: quantity_df(result, result.snr, "snr"),
+        lambda: snr_dataframe(result),
         f"{etc_instrument}_snr_vs_wavelength.csv",
         "snr_csv",
         label="Download SNR CSV",
@@ -1135,12 +1056,7 @@ def render_snr_mag_tab(result):
     )
     st.caption("Per-band SNR is the median of the per-wavelength SNR within each band's range.")
     csv_download_button(
-        lambda: pd.DataFrame(
-            {
-                f"{result.anchor_band}mag": result.magnitude_array,
-                **{f"snr_{bnd}": vals for bnd, vals in result.snr_per_band.items()},
-            }
-        ),
+        lambda: snr_vs_mag_dataframe(result),
         f"{etc_instrument}_snr_vs_magnitude.csv",
         "snr_mag_csv",
         label="Download SNR vs magnitude CSV",
@@ -1172,7 +1088,7 @@ def render_telluric_tab(result):
         "between bands."
     )
     csv_download_button(
-        lambda: pd.DataFrame({"wavelength_um": result.telluric_wave_um, "transmittance": result.telluric_trans}),
+        lambda: telluric_dataframe(result),
         f"{etc_instrument}_telluric_transmittance.csv",
         "telluric_csv",
         label="Download telluric CSV",
@@ -1218,20 +1134,8 @@ def render_slit_tab(result):
                 "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
                 "θ_tot = √(θ_seeing² + θ_diff²)."
             )
-    slit = result.slit_result
-    slit_export = {
-        "wavelength_um": result.wl_grid_um,
-        "slit_throughput": slit["throughput"],
-        "slit_transmission": slit["slit_transmission"],
-        "theta_diff_arcsec": slit["theta_diff_arcsec"],
-        "theta_tot_arcsec": slit["theta_tot_arcsec"],
-    }
-    if slit.get("strehl") is not None:
-        slit_export["strehl"] = slit["strehl"]
-    if slit.get("theta_seeing_arcsec") is not None:
-        slit_export["theta_seeing_arcsec"] = slit["theta_seeing_arcsec"]
     csv_download_button(
-        lambda: pd.DataFrame(slit_export),
+        lambda: slit_dataframe(result),
         f"{etc_instrument}_slit_throughput.csv",
         "slit_csv",
         label="Download slit throughput CSV",
