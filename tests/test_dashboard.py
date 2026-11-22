@@ -9,6 +9,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -166,3 +167,17 @@ def test_component_session_state_keys():
     assert_no_errors(at)
     for name in ("model", "teff", "logg", "z", "contrast", "vsini", "u1", "u2", "rv"):
         assert f"comp_{name}_2" in at.session_state, name
+
+
+def test_telluric_enabled_from_tab_syncs_and_renders(monkeypatch):
+    def fake_telluric_curve(band_specs, _psg_params):
+        wave = np.concatenate([np.linspace(lo, hi, 50) for _label, lo, hi, _r in band_specs])
+        return wave, np.full(wave.size, 0.8)
+
+    monkeypatch.setattr(cache, "query_telluric_curve", fake_telluric_curve)
+    at = run_app()
+    at.checkbox(key="use_telluric_tab").check().run()
+    assert_no_errors(at)
+    assert at.checkbox(key="use_telluric_controls").value
+    assert len(at.get("plotly_chart")) == 7
+    assert not at.info

@@ -31,6 +31,10 @@ dev = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# Text read at runtime by the dashboard (README tab).
+"GMTNIRS_ETC.dashboard.tabs" = ["readme.md"]
+
 # ---------------------------------------------------------------------------
 # Ruff (linter). Run with `ruff check .`
 # ---------------------------------------------------------------------------
