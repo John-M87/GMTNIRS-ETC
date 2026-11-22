@@ -1,14 +1,13 @@
 from __future__ import annotations
 
+import astropy.units as u
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-
-from gollum.sonora import SonoraSpectrum
 from gollum.phoenix import PHOENIXSpectrum
 from gollum.precomputed_spectrum import PrecomputedSpectrum
-import astropy.units as u
+from gollum.sonora import SonoraSpectrum
 
 from GMTNIRS_ETC.etc_pipeline import (
     EtcConfig,
@@ -19,8 +18,8 @@ from GMTNIRS_ETC.etc_pipeline import (
     telluric_band_specs,
 )
 from GMTNIRS_ETC.file_handling import (
-    load_instrument_registry as _load_instrument_registry,
     load_instrument_config as _load_instrument_config,
+    load_instrument_registry as _load_instrument_registry,
     parse_custom_model_csv,
 )
 from GMTNIRS_ETC.photometry_utils import build_composite_spectrum
@@ -870,7 +869,7 @@ if extra_components:
                 f"Comp {comp['id']}: {component_label(comp)}  \u0394m={comp['contrast']:+.2f}",
                 aspec,
             )
-            for comp, aspec in zip(extra_components, anchored_components[1:])
+            for comp, aspec in zip(extra_components, anchored_components[1:], strict=True)
         ]
         processed = composite
         composite_active = True
@@ -954,6 +953,7 @@ def compute_etc(config):
             zip(
                 load_processed_components(lo_um * 1e4, hi_um * 1e4),
                 [comp["contrast"] for comp in extra_components],
+                strict=True,
             )
         )
     telluric_curve = None

@@ -1,12 +1,10 @@
+import astropy.constants as const
+import astropy.units as u
 import numpy as np
 import pandas as pd
 
 #from gollum.sonora import SonoraSpectrum
 #from gollum.phoenix import PHOENIXSpectrum, PHOENIXGrid
-import astropy.units as u
-import astropy.constants as const
-
-from typing import Optional, Union
 
 PLANK_CONST = 6.626e-27 * u.erg * u.s
 
@@ -199,17 +197,17 @@ def calculate_dark_current_noise(dark_current, integration_time, num_pix, return
 def calculate_total_noise(band_info_dict: dict,
                           num_pixels: int,
                           magnitude_array: np.ndarray,
-                          flux: Union[np.ndarray, pd.DataFrame],
+                          flux: np.ndarray | pd.DataFrame,
                           telescope_area: float,
                           integration_time: float,
                           telescope_temp: float,
                           etendue: float,
                           exposure_time: float,
-                          band: Union[str, list[str]] = "all",
+                          band: str | list[str] = "all",
                           num_exposures: int = 1,
                           dark_current: float = 0.02,
                           read_noise_per_pixel_per_exposure: float = 5,
-                          signal: Optional[np.ndarray] = None,
+                          signal: np.ndarray | None = None,
                           return_dataframe: bool = True) -> pd.DataFrame:
     """
     Calculate the total noise for a given band
@@ -342,7 +340,7 @@ if __name__ == "__main__":
         "K": {"wl_center_angstroms": BAND_UM["K"]*1e4 * u.angstrom, "color": "green", "wl_center_um": BAND_UM["K"], "R": 65000, "mag": BAND_MAG, "emissivity": 0.27, "SZM": 6.67e-21 * u.erg / (u.s *u.Hz * u.cm**2)},
     }
     
-    from GMTNIRS_ETC.throughput import load_throughput_data, format_throughput_data, get_throughput_per_band
+    from GMTNIRS_ETC.throughput import format_throughput_data, get_throughput_per_band, load_throughput_data
     throughput_data_df = load_throughput_data("/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv")
     throughput_data_df_formatted = format_throughput_data(throughput_data_df, bands=list(BAND_INFO_DICT.keys()))
     total_throughput = get_throughput_per_band(throughput_data_df_formatted, bands=list(BAND_INFO_DICT.keys()))

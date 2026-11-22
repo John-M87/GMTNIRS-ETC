@@ -3,14 +3,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import INSTRUMENTS
 from GMTNIRS_ETC.file_handling import get_throughput_csv_path, load_instrument_config
 from GMTNIRS_ETC.throughput import (
     format_throughput_data,
     get_throughput_per_band,
     load_throughput_data,
 )
-
-from conftest import INSTRUMENTS
 
 
 def test_format_uses_dot1_column_and_total_is_product():

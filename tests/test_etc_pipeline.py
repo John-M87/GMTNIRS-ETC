@@ -2,11 +2,10 @@
 import numpy as np
 import pytest
 
-from GMTNIRS_ETC.etc_pipeline import EtcConfig, TelluricConfig, SlitConfig, run_etc
+from conftest import INSTRUMENTS
+from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig, run_etc
 from GMTNIRS_ETC.file_handling import get_throughput_csv_path
 from GMTNIRS_ETC.throughput import format_throughput_data, load_throughput_data
-
-from conftest import INSTRUMENTS
 
 
 def make_config(instrument="GMTNIRS", **kwargs):

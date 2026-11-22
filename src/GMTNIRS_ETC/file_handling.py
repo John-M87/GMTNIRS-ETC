@@ -1,11 +1,10 @@
-from pathlib import Path
 import io
 import json
+from pathlib import Path
 
+import astropy.units as u
 import numpy as np
 import pandas as pd
-import astropy.units as u
-
 from gollum.precomputed_spectrum import PrecomputedSpectrum
 
 # Wavelength units accepted for custom model CSV uploads, mapped to the factor

@@ -1,7 +1,7 @@
 import io
 import os
 from collections import OrderedDict
-from typing import Optional, Union
+from typing import Union
 
 import numpy as np
 import pandas as pd
@@ -58,7 +58,7 @@ def parse_psg_config(config: str) -> "OrderedDict[str, str]":
         Mapping of keyword (without the angle brackets) to its value,
         preserving the original ordering of the file.
     """
-    parsed: "OrderedDict[str, str]" = OrderedDict()
+    parsed: OrderedDict[str, str] = OrderedDict()
     for line in config.splitlines():
         line = line.rstrip("\n")
         if not line.startswith("<"):
@@ -86,7 +86,7 @@ def load_psg_config(file_path: str = DEFAULT_TELLURIC_TEMPLATE) -> "OrderedDict[
     OrderedDict[str, str]
         Parsed configuration keyword/value pairs.
     """
-    with open(file_path, "r") as f:
+    with open(file_path) as f:
         return parse_psg_config(f.read())
 
 def format_psg_config(config: Union[str, "OrderedDict[str, str]", dict]) -> str:
@@ -115,7 +115,7 @@ def format_psg_config(config: Union[str, "OrderedDict[str, str]", dict]) -> str:
 def set_config_value(
     config: Union["OrderedDict[str, str]", dict],
     key: str,
-    value: Union[str, float, int],
+    value: str | float | int,
 ) -> "OrderedDict[str, str]":
     """
     Set (or add) a single PSG keyword in a configuration mapping.
@@ -140,18 +140,18 @@ def set_config_value(
 def set_telluric_parameters(
     config: Union[str, "OrderedDict[str, str]", dict],
     *,
-    range_start: Optional[float] = None,
-    range_end: Optional[float] = None,
-    range_unit: Optional[str] = None,
-    resolution: Optional[float] = None,
-    resolution_unit: Optional[str] = None,
-    observatory_altitude: Optional[float] = None,
-    altitude_unit: Optional[str] = None,
-    zenith_angle: Optional[float] = None,
-    water_scale: Optional[float] = None,
-    surface_temperature: Optional[float] = None,
-    surface_pressure: Optional[float] = None,
-    extra: Optional[dict] = None,
+    range_start: float | None = None,
+    range_end: float | None = None,
+    range_unit: str | None = None,
+    resolution: float | None = None,
+    resolution_unit: str | None = None,
+    observatory_altitude: float | None = None,
+    altitude_unit: str | None = None,
+    zenith_angle: float | None = None,
+    water_scale: float | None = None,
+    surface_temperature: float | None = None,
+    surface_pressure: float | None = None,
+    extra: dict | None = None,
 ) -> "OrderedDict[str, str]":
     """
     Edit the parameters that control a PSG Earth telluric model.
@@ -341,7 +341,7 @@ def parse_psg_spectrum(psg_output: str) -> pd.DataFrame:
         Spectrum with the spectral coordinate as the first column and one column per returned component.
         Column names are taken from the PSG header when available, otherwise generic names are generated.
     """
-    header_columns: Optional[list] = None
+    header_columns: list | None = None
     data_lines = []
     for line in psg_output.splitlines():
         stripped = line.strip()

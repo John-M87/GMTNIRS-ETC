@@ -1,18 +1,16 @@
+import astropy.constants as const
+import astropy.units as u
 import numpy as np
 import pandas as pd
+from gollum.phoenix import PHOENIXSpectrum
+from gollum.sonora import Spectrum1D
+from muler.utilities import photometry as Photometry
 from scipy.interpolate import interp1d
-
-from gollum.sonora import SonoraSpectrum, Spectrum1D
-from gollum.phoenix import PHOENIXSpectrum, PHOENIXGrid
-import astropy.units as u
-import astropy.constants as const
-
 from specutils.manipulation import LinearInterpolatedResampler
-LinInterpResampler = LinearInterpolatedResampler()
-
 from tynt import FilterGenerator
 
-from muler.utilities import photometry as Photometry
+LinInterpResampler = LinearInterpolatedResampler()
+
 
 ##############################
 ## Photometry utilities
@@ -37,7 +35,6 @@ def scale_spectrum_to_magnitude(synth_spec, band='V', mag=0.0):
     if band == 'K':
         band = 'Ks'
 
-    johnson_bands = ['U', 'B', 'V', 'R', 'I']
     twoMass_bands = ['J', 'H', 'Ks']
 
     f0_lambda_map = {
@@ -124,7 +121,7 @@ def build_composite_spectrum(spectra, contrasts, anchor_band="K", return_compone
         raise ValueError("At least one component spectrum is required.")
 
     anchored = []
-    for i, (spec, contrast) in enumerate(zip(spectra, contrasts)):
+    for i, (spec, contrast) in enumerate(zip(spectra, contrasts, strict=True)):
         scaled = scale_spectrum_to_magnitude(synth_spec=spec, band=anchor_band, mag=float(contrast))
         if not np.any(np.isfinite(scaled.flux.value)):
             raise ValueError(
@@ -157,7 +154,7 @@ def build_composite_spectrum(spectra, contrasts, anchor_band="K", return_compone
 
 def generate_photometry(synth_spec, bands, mags):
     phot_list = []
-    for band, mag in zip(bands, mags):
+    for band, mag in zip(bands, mags, strict=False):
         phot = Photometry()
         phot = phot.scale(synth_spec=synth_spec, band=band, mag=mag)
         phot_list.append(phot)
@@ -343,7 +340,7 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
 
         if verbose:
             for m, mag in enumerate(mag_range):
-                for j, w in enumerate(band_wl_idx):
+                for w in band_wl_idx:
                     print(f"Band: {band}, {anchor_band}-mag: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {flux_arr[m, w]}")
     return flux_arr
 

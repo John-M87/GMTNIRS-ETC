@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 import plotly.graph_objects as go
 
+
 def build_etc_figure(wl_grid_um,
                      values,
                      magnitude_array,

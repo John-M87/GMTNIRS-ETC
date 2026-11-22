@@ -18,8 +18,9 @@ The spectra passed to :func:`run_etc` must already be post-processed
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Mapping, Optional, Sequence, Tuple
+from itertools import pairwise
 
 import astropy.units as u
 import numpy as np
@@ -59,7 +60,7 @@ DEFAULT_WAVEFRONT_ERROR_NM = 185.0
 NOISE_COMPONENT_NAMES = ("Shot", "Background", "Read", "Dark current")
 
 # (wave_um, transmittance) arrays, or (None, None) when the PSG query failed.
-TelluricCurve = Tuple[Optional[np.ndarray], Optional[np.ndarray]]
+TelluricCurve = tuple[np.ndarray | None, np.ndarray | None]
 
 
 # ---------------------------------------------------------------------------
@@ -80,7 +81,7 @@ class TelluricConfig:
     zenith_angle_deg: float = 35.0
     water_scale: float = 1.0
     surface_temperature_K: float = 275.0
-    surface_pressure_mbar: Optional[float] = None
+    surface_pressure_mbar: float | None = None
 
     def psg_params(self) -> tuple:
         """``(keyword, value)`` pairs forwarded to :func:`query_telluric_model`.
@@ -110,9 +111,9 @@ class SlitConfig:
     """
 
     enabled: bool = True
-    seeing_ref_arcsec: Optional[float] = None
-    seeing_ref_wl_um: Optional[float] = None
-    wavefront_error_nm: Optional[float] = None
+    seeing_ref_arcsec: float | None = None
+    seeing_ref_wl_um: float | None = None
+    wavefront_error_nm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -131,8 +132,8 @@ class EtcConfig:
     """
 
     instrument_config: dict
-    bands: Optional[Tuple[str, ...]] = None
-    anchor_band: Optional[str] = None
+    bands: tuple[str, ...] | None = None
+    anchor_band: str | None = None
 
     # Magnitude sweep of the anchor band (inclusive of mag_max).
     mag_min: float = 14.0
@@ -140,9 +141,9 @@ class EtcConfig:
     mag_step: float = 1.0
 
     # Telescope & detector.
-    telescope_temp_K: Optional[float] = None
-    telescope_area_cm2: Optional[float] = None
-    etendue_cm2_sr: Optional[float] = None
+    telescope_temp_K: float | None = None
+    telescope_area_cm2: float | None = None
+    etendue_cm2_sr: float | None = None
     num_pixels: int = 15
     read_noise_e: float = 5.0
     dark_current_e_per_s: float = 0.02
@@ -150,7 +151,7 @@ class EtcConfig:
     # Exposure.
     exposure_time_s: float = 300.0
     total_time_s: float = 3600.0
-    band_exposures: Optional[Mapping[str, Tuple[float, int]]] = None
+    band_exposures: Mapping[str, tuple[float, int]] | None = None
 
     n_wl_points: int = 4000
 
@@ -189,12 +190,12 @@ class EtcConfig:
             object.__setattr__(self, "slit", replace(self.slit, **resolved))
 
     @classmethod
-    def for_instrument(cls, instrument_name: str, **kwargs) -> "EtcConfig":
+    def for_instrument(cls, instrument_name: str, **kwargs) -> EtcConfig:
         """Build a config from the named instrument's JSON file."""
         return cls(instrument_config=load_instrument_config(instrument_name), **kwargs)
 
     @property
-    def slit_info(self) -> Optional[dict]:
+    def slit_info(self) -> dict | None:
         """The instrument's ``slit_info`` block, or None if it has none."""
         return self.instrument_config.get("slit_info") or None
 
@@ -208,7 +209,7 @@ class EtcConfig:
         return np.arange(self.mag_min, self.mag_max + self.mag_step / 2.0, self.mag_step)
 
     @property
-    def wavelength_span_um(self) -> Tuple[float, float]:
+    def wavelength_span_um(self) -> tuple[float, float]:
         """(lo, hi) wavelength span in microns covered by the selected bands.
 
         The spectra passed to :func:`run_etc` must cover this range.
@@ -253,9 +254,9 @@ class EtcResult:
     noise_components: dict  # name (NOISE_COMPONENT_NAMES) -> (n_mags, n_wl) array, e-
     snr: np.ndarray
     snr_per_band: dict  # band -> (n_mags,) median SNR within the band
-    telluric_wave_um: Optional[np.ndarray] = None
-    telluric_trans: Optional[np.ndarray] = None
-    slit_result: Optional[dict] = None  # see calculate_slit_throughput
+    telluric_wave_um: np.ndarray | None = None
+    telluric_trans: np.ndarray | None = None
+    slit_result: dict | None = None  # see calculate_slit_throughput
 
     @property
     def telluric_applied(self) -> bool:
@@ -282,7 +283,7 @@ def build_band_info(config: EtcConfig) -> dict:
     return band_info_dict
 
 
-def _wavelength_span_um(band_info_dict: dict) -> Tuple[float, float]:
+def _wavelength_span_um(band_info_dict: dict) -> tuple[float, float]:
     """(lo, hi) wavelength span in microns covered by the bands in ``band_info_dict``."""
     return (
         min(b["wl_range_um"][0] for b in band_info_dict.values()),
@@ -305,7 +306,7 @@ def telluric_band_specs(config: EtcConfig) -> tuple:
     if config.telluric.include_between_bands:
         ordered = sorted(band_info.items(), key=lambda kv: kv[1]["wl_range_um"][0])
         gap_specs = []
-        for (lbnd, linfo), (rbnd, rinfo) in zip(ordered, ordered[1:]):
+        for (lbnd, linfo), (rbnd, rinfo) in pairwise(ordered):
             gap_lo = linfo["wl_range_um"][1]
             gap_hi = rinfo["wl_range_um"][0]
             if gap_hi > gap_lo:
@@ -360,8 +361,8 @@ def query_telluric_curve(band_specs, psg_params) -> TelluricCurve:
 def run_etc(
     config: EtcConfig,
     base_spectrum,
-    components: Sequence[Tuple[object, float]] = (),
-    telluric_curve: Optional[TelluricCurve] = None,
+    components: Sequence[tuple[object, float]] = (),
+    telluric_curve: TelluricCurve | None = None,
 ) -> EtcResult:
     """Run the ETC pipeline and return signal, noise and SNR vs wavelength.
 
@@ -549,7 +550,7 @@ def run_etc(
     noise_components = {
         name: np.sqrt(np.broadcast_to(var, shape))
         for name, var in zip(
-            NOISE_COMPONENT_NAMES, (shot_var, background_var, read_var, dark_var)
+            NOISE_COMPONENT_NAMES, (shot_var, background_var, read_var, dark_var), strict=True
         )
     }
 
