@@ -32,6 +32,7 @@ dependencies:
   - jupyterlab
   - ipykernel
   # Development
+  - pytest
   - ruff
   - pip:
       # Not available on conda-forge

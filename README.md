@@ -29,7 +29,7 @@ pip install -e .
 Use an editable install (`-e`): the package reads PSG templates and instrument
 configs from the repository's `data/` folder.
 
-To also install the development tools (the Ruff linter), use
+To also install the development tools (pytest and the Ruff linter), use
 `pip install -e ".[dev]"`.
 
 ## Linting
@@ -40,6 +40,15 @@ The repository uses [Ruff](https://docs.astral.sh/ruff/), configured in
 ```bash
 ruff check .          # report issues (includes notebooks)
 ruff check . --fix    # apply the safe automatic fixes
+```
+
+## Tests
+
+The calculation tests in `tests/` run offline (no model downloads or PSG
+container). From the repository root:
+
+```bash
+pytest
 ```
 
 ## Launching the GUI
