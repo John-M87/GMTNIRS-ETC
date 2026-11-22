@@ -234,6 +234,20 @@ def build_snr_vs_mag_figure(magnitude_array,
     )
     return snr_mag_fig
 
+def _break_line_at_gaps(wave, values, gap_factor=20.0):
+    """Insert NaNs where the wavelength sampling jumps, so Plotly breaks the line.
+    """
+    wave = np.asarray(wave, dtype=float)
+    values = np.asarray(values, dtype=float)
+    if wave.size < 3:
+        return wave, values
+    frac_step = np.diff(wave) / wave[:-1]
+    gaps = np.flatnonzero(frac_step > gap_factor * np.median(frac_step))
+    if gaps.size == 0:
+        return wave, values
+    mid = 0.5 * (wave[gaps] + wave[gaps + 1])
+    return np.insert(wave, gaps + 1, mid), np.insert(values, gaps + 1, np.nan)
+
 def build_telluric_figure(wave_um,
                           transmittance,
                           band_info_dict,
@@ -244,7 +258,10 @@ def build_telluric_figure(wave_um,
     ``wave_um`` and ``transmittance`` are 1-D arrays of the stitched telluric
     model (wavelength in microns and total transmittance on a 0-1 scale). Each
     band's wavelength range from ``band_info_dict`` is shaded and labelled.
+    Gaps in coverage (the regions between bands when they are not queried) are
+    broken with NaNs so no straight line is drawn across them.
     """
+    wave_um, transmittance = _break_line_at_gaps(wave_um, transmittance)
     telluric_fig = go.Figure()
     telluric_fig.add_trace(
         go.Scatter(
