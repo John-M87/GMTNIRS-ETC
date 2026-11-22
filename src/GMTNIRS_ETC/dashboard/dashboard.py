@@ -1,18 +1,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass, replace
-from typing import NamedTuple
+from dataclasses import replace
 
 import astropy.units as u
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from gollum.phoenix import PHOENIXSpectrum
-from gollum.precomputed_spectrum import PrecomputedSpectrum
-from gollum.sonora import SonoraSpectrum
 
 from GMTNIRS_ETC.etc_pipeline import (
     EtcConfig,
@@ -27,6 +22,22 @@ from GMTNIRS_ETC.file_handling import (
     load_instrument_registry as _load_instrument_registry,
     parse_custom_model_csv,
 )
+from GMTNIRS_ETC.models import (
+    BASE_GRID_DEFAULTS,
+    COMPONENT_GRID_DEFAULTS,
+    CUSTOM_CSV_WL_UNIT_OPTIONS,
+    CUSTOM_MODEL_CHOICE,
+    DEFAULT_WL_HI_ANGSTROM,
+    DEFAULT_WL_LO_ANGSTROM,
+    MODEL_CHOICES,
+    MODEL_GRIDS,
+    Component,
+    ModelSpec,
+    apply_post_processing,
+    composite_component_labels,
+    prepare_display_spectrum,
+    slice_custom_spectrum,
+)
 from GMTNIRS_ETC.photometry_utils import build_composite_spectrum
 from GMTNIRS_ETC.plotting import (
     build_etc_figure,
@@ -36,38 +47,6 @@ from GMTNIRS_ETC.plotting import (
     build_telluric_figure,
 )
 
-# ---------------------------------------------------------------------------
-# Model grid definitions
-# ---------------------------------------------------------------------------
-# Sonora-Bobcat 2021 grid points (must match gollum.sonora.Sonora2021Spectrum).
-SONORA_TEFF_POINTS = np.hstack(
-    (
-        np.arange(500, 600, 25),
-        np.arange(600, 1000, 50),
-        np.arange(1000, 2401, 100),
-    )
-).astype(int)
-SONORA_LOGG_POINTS = np.round(np.arange(3.0, 5.51, 0.25), 2)
-SONORA_METALLICITY_POINTS = np.round(np.arange(-0.5, 0.51, 0.5), 1)
-
-# PHOENIX-ACES-AGSS-COND-2011 grid points.
-PHOENIX_TEFF_POINTS = np.hstack(
-    (
-        np.arange(2300, 7001, 100),
-        np.arange(7200, 12001, 200),
-    )
-).astype(int)
-PHOENIX_LOGG_POINTS = np.round(np.arange(0.0, 6.01, 0.5), 2)
-PHOENIX_METALLICITY_POINTS = np.array([-4.0, -3.0, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0])
-
-# Label for the user-supplied CSV model option (base model and components).
-CUSTOM_MODEL_CHOICE = "Custom (CSV upload)"
-# Display label -> unit key understood by parse_custom_model_csv.
-CUSTOM_CSV_WL_UNIT_OPTIONS = {
-    "Angstrom (\u00c5)": "Angstrom",
-    "Micron (\u00b5m)": "micron",
-    "Nanometer (nm)": "nm",
-}
 CUSTOM_CSV_HELP = (
     "CSV with two numeric columns: wavelength and flux (f_\u03bb in erg/s/cm\u00b2/\u00c5). "
     "A header row is optional and lines starting with '#' are ignored. "
@@ -78,83 +57,6 @@ CUSTOM_CSV_HELP = (
 def _closest_index(points, value):
     """Index of the grid point closest to ``value`` (for default selection)."""
     return int(np.argmin(np.abs(np.asarray(points, dtype=float) - value)))
-
-
-# ---------------------------------------------------------------------------
-# Model registry
-# ---------------------------------------------------------------------------
-def _load_phoenix(teff, logg, metallicity, wl_lo, wl_hi, download):
-    return PHOENIXSpectrum(teff=int(teff), logg=float(logg), Z=float(metallicity), wl_lo=wl_lo, wl_hi=wl_hi, download=download)
-
-
-def _load_sonora(teff, logg, metallicity, wl_lo, wl_hi, download):
-    # SonoraSpectrum loads from local files; it has no download option.
-    return SonoraSpectrum(teff=int(teff), logg=float(logg), metallicity=float(metallicity), wl_lo=wl_lo, wl_hi=wl_hi)
-
-
-@dataclass(frozen=True, eq=False)
-class GridModel:
-    """A synthetic spectral grid offered in the model pickers."""
-
-    teff_points: np.ndarray
-    logg_points: np.ndarray
-    metallicity_points: np.ndarray
-    load: Callable  # (teff, logg, metallicity, wl_lo, wl_hi, download) -> spectrum
-
-
-# Grid models by display name. The pickers offer these plus the custom-CSV option;
-# adding a grid here makes it available for the base model and every component.
-MODEL_GRIDS = {
-    "PHOENIX": GridModel(PHOENIX_TEFF_POINTS, PHOENIX_LOGG_POINTS, PHOENIX_METALLICITY_POINTS, _load_phoenix),
-    "Sonora-Bobcat 2021": GridModel(SONORA_TEFF_POINTS, SONORA_LOGG_POINTS, SONORA_METALLICITY_POINTS, _load_sonora),
-}
-MODEL_CHOICES = [*MODEL_GRIDS, CUSTOM_MODEL_CHOICE]
-
-# Default (Teff, log g, [M/H]) per grid, for the base model and for added components.
-BASE_GRID_DEFAULTS = {"PHOENIX": (10000, 4.5, -0.5), "Sonora-Bobcat 2021": (1000, 5.0, 0.0)}
-COMPONENT_GRID_DEFAULTS = {"PHOENIX": (3000, 5.0, 0.0), "Sonora-Bobcat 2021": (1000, 5.0, 0.0)}
-DEFAULT_WL_LO_ANGSTROM, DEFAULT_WL_HI_ANGSTROM = 10750.0, 54000.0
-
-
-@dataclass(frozen=True)
-class ModelSpec:
-    """Hashable description of one model component (grid model or custom CSV).
-
-    Produced by the model pickers and used as the cache key for the cached
-    spectrum, composite and ETC functions, so they recompute only when a model
-    input actually changes.
-    """
-
-    model: str
-    teff: int | None = None
-    logg: float | None = None
-    metallicity: float | None = None
-    csv_bytes: bytes | None = None
-    csv_name: str | None = None
-    csv_wl_unit: str = "Angstrom"
-    download: bool = True
-    vsini: float = 0.0
-    u1: float = 0.0
-    u2: float = 0.0
-    rv: float = 0.0
-
-    @property
-    def is_custom(self):
-        return self.model == CUSTOM_MODEL_CHOICE
-
-    @property
-    def label(self):
-        """Short description, e.g. ``PHOENIX 10000 K`` or ``Custom (file.csv)``."""
-        if self.is_custom:
-            return f"Custom ({self.csv_name})" if self.csv_name else "Custom model"
-        return f"{self.model} {self.teff} K"
-
-    @property
-    def params_label(self):
-        """Parameter summary used in plot titles and legends."""
-        if self.is_custom:
-            return f"File: {self.csv_name}" if self.csv_name else "No file uploaded"
-        return f"Teff = {self.teff} K  |  log g = {self.logg}  |  [M/H] = {self.metallicity}"
 
 
 # ---------------------------------------------------------------------------
@@ -249,14 +151,6 @@ def render_post_processing(containers, *, keys, compact=False):
         label, help_ = labels[name]
         values[name] = float(container.number_input(label, min_value=lo, max_value=hi, value=0.0, step=step, key=keys(name), help=help_))
     return values
-
-
-class Component(NamedTuple):
-    """An additional model component: its id, model spec and contrast (Δmag)."""
-
-    id: int
-    spec: ModelSpec
-    contrast: float
 
 
 # ---------------------------------------------------------------------------
@@ -582,7 +476,6 @@ postproc_box = model_box.expander("Post-Processing")
 
 base_model_spec = replace(base_selection, **render_post_processing([postproc_box] * 4, keys=_BASE_KEYS))
 vsini, rv = base_model_spec.vsini, base_model_spec.rv
-base_model_label = base_model_spec.label
 base_params_label = base_model_spec.params_label
 
 norm_scalar = postproc_box.number_input(
@@ -665,20 +558,6 @@ def parse_custom_csv_cached(csv_bytes, wl_unit):
     return parse_custom_model_csv(csv_bytes, wl_unit)
 
 
-def load_custom_spectrum(csv_bytes, wl_unit, wl_lo_angstrom, wl_hi_angstrom):
-    """Return the uploaded custom spectrum sliced to the given Angstrom range."""
-    full_spec = parse_custom_csv_cached(csv_bytes, wl_unit)
-    wl_values = full_spec.wavelength.to_value(u.angstrom)
-    mask = (wl_values >= wl_lo_angstrom) & (wl_values <= wl_hi_angstrom)
-    if mask.sum() < 2:
-        raise ValueError(
-            f"The uploaded spectrum ({wl_values.min():.0f}-{wl_values.max():.0f} \u00c5) does "
-            f"not overlap the requested wavelength range "
-            f"({wl_lo_angstrom:.0f}-{wl_hi_angstrom:.0f} \u00c5)."
-        )
-    return PrecomputedSpectrum(spectral_axis=full_spec.wavelength[mask], flux=full_spec.flux[mask])
-
-
 def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
     """Warn when a custom CSV does not cover the magnitude reference band.
 
@@ -705,24 +584,10 @@ def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
         )
 
 
-def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val):
-    """Apply rotational broadening + RV shift with explicit per-component values.
-
-    Errors are not caught here: a failed step would otherwise leave the spectrum
-    silently unprocessed. The caller decides how to report them.
-    """
-    processed_spec = spectrum
-    if vsini_val > 0.0:
-        processed_spec = processed_spec.rotationally_broaden(vsini_val, u1=u1_val, u2=u2_val)
-    if rv_val != 0.0:
-        processed_spec = processed_spec.rv_shift(rv_val)
-    return processed_spec
-
-
 def load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
     """Load a component's model (grid or custom CSV) over the given Angstrom range."""
     if spec.is_custom:
-        return load_custom_spectrum(spec.csv_bytes, spec.csv_wl_unit, float(wl_lo_angstrom), float(wl_hi_angstrom))
+        return slice_custom_spectrum(parse_custom_csv_cached(spec.csv_bytes, spec.csv_wl_unit), float(wl_lo_angstrom), float(wl_hi_angstrom))
     return load_spectrum(spec.model, spec.teff, spec.logg, spec.metallicity, wl_lo_angstrom, wl_hi_angstrom, spec.download)
 
 
@@ -733,7 +598,8 @@ def load_processed_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
     The same processing feeds the Model tab and the ETC pipeline, so the two stay
     consistent. The returned spectrum is shared between reruns; do not mutate it.
     """
-    return apply_component_post_processing(load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom), spec.vsini, spec.u1, spec.u2, spec.rv)
+    raw = load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom)
+    return apply_post_processing(raw, vsini=spec.vsini, u1=spec.u1, u2=spec.u2, rv=spec.rv)
 
 
 @st.cache_resource(show_spinner="Building composite spectrum…", max_entries=16)
@@ -774,11 +640,7 @@ except EXPECTED_ERRORS as exc:
     st.error(f"Could not load spectrum: {exc}")
     st.stop()
 
-# Initial extraction for empty-check
-wavelength = spec.wavelength.value
-flux = spec.flux.value
-
-if flux.size == 0:
+if spec.flux.value.size == 0:
     st.error(
         f"The model returned an empty spectrum for the selected wavelength range "
         f"({wl_lo}-{wl_hi} Å). Try widening the range or choosing a different Teff."
@@ -799,44 +661,19 @@ composite_display_components = []
 if extra_components:
     try:
         composite, anchored_components = build_composite(base_model_spec, component_specs, wl_lo, wl_hi, etc_anchor_band)
-        composite_display_components = [
-            (
-                f"Base: {base_model_label}  \u0394m=0",
-                anchored_components[0],
-            )
-        ] + [
-            (
-                f"Comp {comp.id}: {comp.spec.label}  \u0394m={comp.contrast:+.2f}",
-                aspec,
-            )
-            for comp, aspec in zip(extra_components, anchored_components[1:], strict=True)
-        ]
+        composite_display_components = list(zip(composite_component_labels(base_model_spec, extra_components), anchored_components, strict=True))
         processed = composite
         composite_active = True
     except EXPECTED_ERRORS as exc:
         st.warning(f"Could not build composite spectrum: {exc}. Showing the base model only.")
 
-wavelength = processed.wavelength.value
-flux = processed.flux.value
-
-# 3. Normalize
-display_flux_scale = 1.0  # combined normalize/scalar factor, reused by component overlays
-if normalize:
-    peak = np.nanmax(flux)
-    if peak != 0:
-        flux = flux / peak
-        display_flux_scale /= peak
-
-# 4. Normalization scalar
-flux = flux * norm_scalar
-display_flux_scale *= norm_scalar
-
-if normalize:
-    flux_label = "Normalized Flux"
-elif composite_active:
-    flux_label = f"Flux (anchored: {etc_anchor_band} = 0 mag + \u0394mag)"
-else:
-    flux_label = f"Flux ({spec.flux.unit})"
+wavelength, flux, display_flux_scale, flux_label = prepare_display_spectrum(
+    processed,
+    normalize=normalize,
+    norm_scalar=norm_scalar,
+    composite_active=composite_active,
+    anchor_band=etc_anchor_band,
+)
 
 
 # ---------------------------------------------------------------------------

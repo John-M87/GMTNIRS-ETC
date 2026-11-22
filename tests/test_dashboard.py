@@ -6,10 +6,9 @@ stays disabled (its default).
 """
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
-import gollum.phoenix
-import gollum.sonora
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -17,6 +16,7 @@ from streamlit.testing.v1 import AppTest
 import GMTNIRS_ETC.etc_pipeline
 import GMTNIRS_ETC.photometry_utils
 from conftest import make_flat_spectrum
+from GMTNIRS_ETC import models
 
 DASHBOARD = Path(__file__).resolve().parents[1] / "src" / "GMTNIRS_ETC" / "dashboard" / "dashboard.py"
 TIMEOUT = 120
@@ -33,8 +33,8 @@ def _fake_model(*_args, **_kwargs):
 @pytest.fixture(autouse=True)
 def offline_models(monkeypatch):
     """Replace the grid-model loaders with a flat spectrum and start with empty caches."""
-    monkeypatch.setattr(gollum.phoenix, "PHOENIXSpectrum", _fake_model)
-    monkeypatch.setattr(gollum.sonora, "SonoraSpectrum", _fake_model)
+    for name, grid in list(models.MODEL_GRIDS.items()):
+        monkeypatch.setitem(models.MODEL_GRIDS, name, replace(grid, load=_fake_model))
     st.cache_data.clear()
     st.cache_resource.clear()
     yield
