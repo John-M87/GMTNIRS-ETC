@@ -16,6 +16,7 @@ The spectra passed to :func:`run_etc` must already be post-processed
 (rotational broadening, RV shift) and should cover
 :attr:`EtcConfig.wavelength_span_um`.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -163,9 +164,7 @@ class EtcConfig:
         bands = all_bands if self.bands is None else tuple(self.bands)
         object.__setattr__(self, "bands", bands)
         if self.anchor_band is None and all_bands:
-            object.__setattr__(
-                self, "anchor_band", "K" if "K" in all_bands else all_bands[0]
-            )
+            object.__setattr__(self, "anchor_band", "K" if "K" in all_bands else all_bands[0])
 
         telescope_info = self.instrument_config.get("telescope_info", {})
         for attr, key, default in (
@@ -224,10 +223,7 @@ class EtcConfig:
         bands_info = self.instrument_config.get("bands_info", {})
         unknown = [b for b in self.bands if b not in bands_info]
         if unknown:
-            raise ValueError(
-                f"Band(s) {unknown} are not defined for instrument "
-                f"{self.instrument_config.get('name', '?')}."
-            )
+            raise ValueError(f"Band(s) {unknown} are not defined for instrument {self.instrument_config.get('name', '?')}.")
         if self.magnitude_array.size == 0:
             raise ValueError("Magnitude range is empty; check the min/max/step values.")
 
@@ -299,10 +295,7 @@ def telluric_band_specs(config: EtcConfig) -> tuple:
     the two neighbouring resolving powers).
     """
     band_info = build_band_info(config)
-    specs = tuple(
-        (bnd, info["wl_range_um"][0], info["wl_range_um"][1], info["R"])
-        for bnd, info in band_info.items()
-    )
+    specs = tuple((bnd, info["wl_range_um"][0], info["wl_range_um"][1], info["R"]) for bnd, info in band_info.items())
     if config.telluric.include_between_bands:
         ordered = sorted(band_info.items(), key=lambda kv: kv[1]["wl_range_um"][0])
         gap_specs = []
@@ -310,9 +303,7 @@ def telluric_band_specs(config: EtcConfig) -> tuple:
             gap_lo = linfo["wl_range_um"][1]
             gap_hi = rinfo["wl_range_um"][0]
             if gap_hi > gap_lo:
-                gap_specs.append(
-                    (f"{lbnd}->{rbnd}", gap_lo, gap_hi, min(linfo["R"], rinfo["R"]))
-                )
+                gap_specs.append((f"{lbnd}->{rbnd}", gap_lo, gap_hi, min(linfo["R"], rinfo["R"])))
         specs = specs + tuple(gap_specs)
     return specs
 
@@ -331,7 +322,10 @@ def query_telluric_curve(band_specs, psg_params) -> TelluricCurve:
     for _label, lo, hi, R in band_specs:
         try:
             telluric = query_telluric_model(
-                range_start=lo, range_end=hi, range_unit="um", resolution=R,
+                range_start=lo,
+                range_end=hi,
+                range_unit="um",
+                resolution=R,
                 **extra_kwargs,
             )
             wave_col = telluric.columns[0]
@@ -403,9 +397,7 @@ def run_etc(
     telluric_wave_um = telluric_trans = None
     if config.telluric.enabled:
         if telluric_curve is None:
-            telluric_curve = query_telluric_curve(
-                telluric_band_specs(config), config.telluric.psg_params()
-            )
+            telluric_curve = query_telluric_curve(telluric_band_specs(config), config.telluric.psg_params())
         telluric_wave_um, telluric_trans = telluric_curve
         if telluric_wave_um is not None:
             atm_mask = throughput_fmt["Object"] == "Atmosphere"
@@ -420,9 +412,7 @@ def run_etc(
 
     total_throughput = get_throughput_per_band(throughput_fmt, bands=band_names)
     for bnd in band_info_dict:
-        band_info_dict[bnd]["total_band_throughput"] = total_throughput.loc[
-            "total_band_throughput", bnd
-        ]
+        band_info_dict[bnd]["total_band_throughput"] = total_throughput.loc["total_band_throughput", bnd]
 
     # Assign each wavelength point to the band whose range contains it.
     band_of_wl = np.full(n_wl, None, dtype=object)
@@ -489,9 +479,7 @@ def run_etc(
     total_time = float(config.total_time_s)
     if config.band_exposures:
         for bnd in band_info_dict:
-            exp_t, n_exp = config.band_exposures.get(
-                bnd, (exposure_time, total_time / exposure_time)
-            )
+            exp_t, n_exp = config.band_exposures.get(bnd, (exposure_time, total_time / exposure_time))
             band_info_dict[bnd]["exposure_time_s"] = float(exp_t)
             band_info_dict[bnd]["num_exposures"] = float(n_exp)
             band_info_dict[bnd]["integration_time_s"] = float(exp_t) * float(n_exp)
@@ -501,7 +489,7 @@ def run_etc(
         num_exposures = total_time / exposure_time
         integration_time = total_time * u.s
 
-    telescope_area = config.telescope_area_cm2 * u.cm ** 2
+    telescope_area = config.telescope_area_cm2 * u.cm**2
 
     signal_wl = calculate_signal(
         band_total=band_total_wl,
@@ -530,7 +518,7 @@ def run_etc(
         num_pix=config.num_pixels,
         emissivity=emissivity_wl,
         resolving_power=resolving_power_wl,
-        etendue=config.etendue_cm2_sr * u.sr * u.cm ** 2,
+        etendue=config.etendue_cm2_sr * u.sr * u.cm**2,
         telescope_area=telescope_area,
     )
 
@@ -549,9 +537,7 @@ def run_etc(
     shape = (magnitude_array.size, n_wl)
     noise_components = {
         name: np.sqrt(np.broadcast_to(var, shape))
-        for name, var in zip(
-            NOISE_COMPONENT_NAMES, (shot_var, background_var, read_var, dark_var), strict=True
-        )
+        for name, var in zip(NOISE_COMPONENT_NAMES, (shot_var, background_var, read_var, dark_var), strict=True)
     }
 
     snr_wl = calculate_SNR(signal_vals, total_noise_wl)

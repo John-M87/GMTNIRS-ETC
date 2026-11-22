@@ -1,19 +1,12 @@
 """Plotly figure builders for the ETC dashboard (Signal / Noise / SNR)."""
+
 from __future__ import annotations
 
 import numpy as np
 import plotly.graph_objects as go
 
 
-def build_etc_figure(wl_grid_um,
-                     values,
-                     magnitude_array,
-                     mags_to_plot,
-                     band_info_dict,
-                     ylabel,
-                     title,
-                     mag_label="mag",
-                     log_y=False):
+def build_etc_figure(wl_grid_um, values, magnitude_array, mags_to_plot, band_info_dict, ylabel, title, mag_label="mag", log_y=False):
     """Build a notebook-style plotly figure of an ETC quantity vs wavelength."""
     etc_fig = go.Figure()
     for mag in mags_to_plot:
@@ -32,9 +25,13 @@ def build_etc_figure(wl_grid_um,
     for bnd, info in band_info_dict.items():
         lo, hi = info["wl_range_um"]
         etc_fig.add_vrect(
-            x0=lo, x1=hi,
-            fillcolor=info["color"], opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
+            x0=lo,
+            x1=hi,
+            fillcolor=info["color"],
+            opacity=0.12,
+            line_width=0,
+            annotation_text=bnd,
+            annotation_position="top",
             annotation=dict(font=dict(color=info["color"], size=14)),
         )
 
@@ -49,12 +46,8 @@ def build_etc_figure(wl_grid_um,
     )
     return etc_fig
 
-def build_noise_components_figure(wl_grid_um,
-                                  total_noise,
-                                  components,
-                                  band_info_dict,
-                                  title,
-                                  log_y=False):
+
+def build_noise_components_figure(wl_grid_um, total_noise, components, band_info_dict, title, log_y=False):
     """Plot total noise and each individual noise component vs wavelength (one magnitude)."""
     noise_fig = go.Figure()
     noise_fig.add_trace(
@@ -90,9 +83,13 @@ def build_noise_components_figure(wl_grid_um,
     for bnd, info in band_info_dict.items():
         lo, hi = info["wl_range_um"]
         noise_fig.add_vrect(
-            x0=lo, x1=hi,
-            fillcolor=info["color"], opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
+            x0=lo,
+            x1=hi,
+            fillcolor=info["color"],
+            opacity=0.12,
+            line_width=0,
+            annotation_text=bnd,
+            annotation_position="top",
             annotation=dict(font=dict(color=info["color"], size=14)),
         )
 
@@ -107,11 +104,8 @@ def build_noise_components_figure(wl_grid_um,
     )
     return noise_fig
 
-def build_slit_throughput_figure(wl_grid_um,
-                                 slit_result,
-                                 band_info_dict,
-                                 title,
-                                 log_y=False):
+
+def build_slit_throughput_figure(wl_grid_um, slit_result, band_info_dict, title, log_y=False):
     """Plot the wavelength-dependent slit throughput and its components.
 
     ``slit_result`` is the dict returned by
@@ -158,7 +152,7 @@ def build_slit_throughput_figure(wl_grid_um,
                 name="Seeing FWHM (arcsec)",
                 line=dict(color="#f94144", width=1.5, dash="dot"),
                 yaxis="y2",
-                hovertemplate="λ = %{x:.4f} μm<br>Seeing = %{y:.4f}\"<extra></extra>",
+                hovertemplate='λ = %{x:.4f} μm<br>Seeing = %{y:.4f}"<extra></extra>',
             )
         )
     slit_fig.add_trace(
@@ -169,7 +163,7 @@ def build_slit_throughput_figure(wl_grid_um,
             name="Diffraction limit (arcsec)",
             line=dict(color="#577590", width=1.5, dash="dot"),
             yaxis="y2",
-            hovertemplate="λ = %{x:.4f} μm<br>Diffraction = %{y:.4f}\"<extra></extra>",
+            hovertemplate='λ = %{x:.4f} μm<br>Diffraction = %{y:.4f}"<extra></extra>',
         )
     )
 
@@ -177,9 +171,13 @@ def build_slit_throughput_figure(wl_grid_um,
     for bnd, info in band_info_dict.items():
         lo, hi = info["wl_range_um"]
         slit_fig.add_vrect(
-            x0=lo, x1=hi,
-            fillcolor=info["color"], opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
+            x0=lo,
+            x1=hi,
+            fillcolor=info["color"],
+            opacity=0.12,
+            line_width=0,
+            annotation_text=bnd,
+            annotation_position="top",
             annotation=dict(font=dict(color=info["color"], size=14)),
         )
 
@@ -201,12 +199,8 @@ def build_slit_throughput_figure(wl_grid_um,
     )
     return slit_fig
 
-def build_snr_vs_mag_figure(magnitude_array,
-                            snr_per_band,
-                            band_info_dict,
-                            title,
-                            mag_label="mag",
-                            log_y=True):
+
+def build_snr_vs_mag_figure(magnitude_array, snr_per_band, band_info_dict, title, mag_label="mag", log_y=True):
     """Plot SNR as a function of magnitude, one curve per band (mirrors testfour.ipynb)."""
     snr_mag_fig = go.Figure()
     for bnd, info in band_info_dict.items():
@@ -235,9 +229,9 @@ def build_snr_vs_mag_figure(magnitude_array,
     )
     return snr_mag_fig
 
+
 def _break_line_at_gaps(wave, values, gap_factor=20.0):
-    """Insert NaNs where the wavelength sampling jumps, so Plotly breaks the line.
-    """
+    """Insert NaNs where the wavelength sampling jumps, so Plotly breaks the line."""
     wave = np.asarray(wave, dtype=float)
     values = np.asarray(values, dtype=float)
     if wave.size < 3:
@@ -249,11 +243,8 @@ def _break_line_at_gaps(wave, values, gap_factor=20.0):
     mid = 0.5 * (wave[gaps] + wave[gaps + 1])
     return np.insert(wave, gaps + 1, mid), np.insert(values, gaps + 1, np.nan)
 
-def build_telluric_figure(wave_um,
-                          transmittance,
-                          band_info_dict,
-                          title,
-                          log_y=False):
+
+def build_telluric_figure(wave_um, transmittance, band_info_dict, title, log_y=False):
     """Plot the PSG telluric transmittance model vs wavelength.
 
     ``wave_um`` and ``transmittance`` are 1-D arrays of the stitched telluric
@@ -279,9 +270,13 @@ def build_telluric_figure(wave_um,
     for bnd, info in band_info_dict.items():
         lo, hi = info["wl_range_um"]
         telluric_fig.add_vrect(
-            x0=lo, x1=hi,
-            fillcolor=info["color"], opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
+            x0=lo,
+            x1=hi,
+            fillcolor=info["color"],
+            opacity=0.12,
+            line_width=0,
+            annotation_text=bnd,
+            annotation_position="top",
             annotation=dict(font=dict(color=info["color"], size=14)),
         )
 

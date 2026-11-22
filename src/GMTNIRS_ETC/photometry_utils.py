@@ -15,7 +15,7 @@ LinInterpResampler = LinearInterpolatedResampler()
 ##############################
 ## Photometry utilities
 ##############################
-def scale_spectrum_to_magnitude(synth_spec, band='V', mag=0.0):
+def scale_spectrum_to_magnitude(synth_spec, band="V", mag=0.0):
     """
     Scale a synthetic spectrum to a given magnitude in a photometric band.
 
@@ -32,20 +32,20 @@ def scale_spectrum_to_magnitude(synth_spec, band='V', mag=0.0):
     -------
     Spectrum1D-like of the same class as synth_spec, scaled to the target magnitude.
     """
-    if band == 'K':
-        band = 'Ks'
+    if band == "K":
+        band = "Ks"
 
-    twoMass_bands = ['J', 'H', 'Ks']
+    twoMass_bands = ["J", "H", "Ks"]
 
     f0_lambda_map = {
-        'U':  3.96526e-9 * 1e4,
-        'B':  6.13268e-9 * 1e4,
-        'V':  3.62708e-9 * 1e4,
-        'R':  2.17037e-9 * 1e4,
-        'I':  1.12588e-9 * 1e4,
-        'J':  3.129e-13  * 1e7,
-        'H':  1.133e-13  * 1e7,
-        'Ks': 4.283e-14  * 1e7,
+        "U": 3.96526e-9 * 1e4,
+        "B": 6.13268e-9 * 1e4,
+        "V": 3.62708e-9 * 1e4,
+        "R": 2.17037e-9 * 1e4,
+        "I": 1.12588e-9 * 1e4,
+        "J": 3.129e-13 * 1e7,
+        "H": 1.133e-13 * 1e7,
+        "Ks": 4.283e-14 * 1e7,
     }
 
     if band not in f0_lambda_map:
@@ -56,11 +56,11 @@ def scale_spectrum_to_magnitude(synth_spec, band='V', mag=0.0):
     # Build filter transmission curve for just this band
     f = FilterGenerator()
     if band in twoMass_bands:
-        filt = f.reconstruct('2MASS/2MASS.' + band)
+        filt = f.reconstruct("2MASS/2MASS." + band)
     else:
-        filt = f.reconstruct('Generic/Johnson.' + band)
+        filt = f.reconstruct("Generic/Johnson." + band)
 
-    filt_wav = filt.wavelength.to('um').value
+    filt_wav = filt.wavelength.to("um").value
     filt_trans = filt.transmittance
 
     # Restrict wavelength grid to the filter's non-zero support
@@ -69,17 +69,18 @@ def scale_spectrum_to_magnitude(synth_spec, band='V', mag=0.0):
     x = np.arange(x_min, x_max, bin)
     delta_lambda = bin
 
-    #tcurve_interp = interp1d(filt_wav, filt_trans, kind='cubic', fill_value=0.0, bounds_error=False)
-    #tcurve = tcurve_interp(x)
+    # tcurve_interp = interp1d(filt_wav, filt_trans, kind='cubic', fill_value=0.0, bounds_error=False)
+    # tcurve = tcurve_interp(x)
 
-    tcurve = interp1d(filt_wav, filt_trans, kind='cubic', fill_value=0.0, bounds_error=False)(x)
+    tcurve = interp1d(filt_wav, filt_trans, kind="cubic", fill_value=0.0, bounds_error=False)(x)
 
-    resampled = LinInterpResampler(synth_spec, x*u.um).flux.value
+    resampled = LinInterpResampler(synth_spec, x * u.um).flux.value
     f_lambda = np.nansum(resampled * tcurve * x * delta_lambda) / np.nansum(tcurve * x * delta_lambda)
 
     magnitude_scale = 10 ** (0.4 * (-mag))
     scaled_synth_spec = synth_spec.__class__(synth_spec * (f0_lambda / f_lambda) * magnitude_scale)
     return scaled_synth_spec
+
 
 def build_composite_spectrum(spectra, contrasts, anchor_band="K", return_components=False):
     """
@@ -124,10 +125,7 @@ def build_composite_spectrum(spectra, contrasts, anchor_band="K", return_compone
     for i, (spec, contrast) in enumerate(zip(spectra, contrasts, strict=True)):
         scaled = scale_spectrum_to_magnitude(synth_spec=spec, band=anchor_band, mag=float(contrast))
         if not np.any(np.isfinite(scaled.flux.value)):
-            raise ValueError(
-                f"Component {i + 1} could not be anchored to the {anchor_band} band; "
-                "its wavelength range may not cover that band."
-            )
+            raise ValueError(f"Component {i + 1} could not be anchored to the {anchor_band} band; its wavelength range may not cover that band.")
         anchored.append(scaled)
 
     base = anchored[0]
@@ -146,11 +144,10 @@ def build_composite_spectrum(spectra, contrasts, anchor_band="K", return_compone
     total_flux = np.sum(component_fluxes, axis=0)
     composite = Spectrum1D(spectral_axis=base_axis, flux=total_flux * flux_unit)
     if return_components:
-        components = [
-            Spectrum1D(spectral_axis=base_axis, flux=f * flux_unit) for f in component_fluxes
-        ]
+        components = [Spectrum1D(spectral_axis=base_axis, flux=f * flux_unit) for f in component_fluxes]
         return composite, components
     return composite
+
 
 def generate_photometry(synth_spec, bands, mags):
     phot_list = []
@@ -160,13 +157,11 @@ def generate_photometry(synth_spec, bands, mags):
         phot_list.append(phot)
     return phot_list
 
-def calculate_flux_for_magnitudes(synth_spec: Spectrum1D,
-                                  bands: dict,
-                                  mag_range: np.ndarray,
-                                  verbose: bool=False) -> pd.DataFrame:
+
+def calculate_flux_for_magnitudes(synth_spec: Spectrum1D, bands: dict, mag_range: np.ndarray, verbose: bool = False) -> pd.DataFrame:
     """
     Calculate the flux values for a given spectrum over an array of magnitudes for each band and return it as a dataframe
-    
+
     Parameters
     ----------
     synth_spec : Spectrum1D-like
@@ -177,7 +172,7 @@ def calculate_flux_for_magnitudes(synth_spec: Spectrum1D,
         A numpy array containing values at which to calculate the flux values for each band, in magnitudes
     verbose : bool, optional
         A boolean indicating whether to print detailed information during the calculation (default value is False)
-    
+
     Returns
     --------
     pd.DataFrame
@@ -186,35 +181,38 @@ def calculate_flux_for_magnitudes(synth_spec: Spectrum1D,
     flux_df = pd.DataFrame(index=mag_range, columns=bands.keys())
     for band in bands.keys():
         for mag in mag_range:
-            #phot = Photometry()
-            #phot = phot.scale(synth_spec=synth_spec, band=band, mag=mag)
-            
+            # phot = Photometry()
+            # phot = phot.scale(synth_spec=synth_spec, band=band, mag=mag)
+
             phot = scale_spectrum_to_magnitude(synth_spec=synth_spec, band=band, mag=mag)
-            
+
             # find the index of the wavelength in the photometry wavelengths that is closest to the band wavelength
             # subtract the band wavelength from the photometry wavelengths, take the absolute value, and find the index of the minimum value
-            band_wavelength = (bands[band]["wl_center_angstroms"])
+            band_wavelength = bands[band]["wl_center_angstroms"]
             idx = (np.abs(phot.wavelength - band_wavelength)).argmin()
-            
+
             # get the flux value at that index
             band_flux = phot.flux[idx]
             if verbose:
                 print(f"Band: {band}, Magnitude: {mag}, Flux value at {band} band wavelength: {band_flux}")
-            band_flux = band_flux.value * ((bands[band]["wl_center_um"]**2) / (const.c.to(u.micron/u.s).value))
+            band_flux = band_flux.value * ((bands[band]["wl_center_um"] ** 2) / (const.c.to(u.micron / u.s).value))
             if verbose:
                 print(f"Band: {band}, Magnitude: {mag}, Flux value at {band} band wavelength: {band_flux}")
-            
+
             flux_df.loc[mag, band] = band_flux
     return flux_df
 
-def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
-                                  bands: dict,
-                                  mag_range: np.ndarray,
-                                  anchor_band: str="K",
-                                  band_centers_only: bool=False,
-                                  wavelengths=None,
-                                  pre_anchored: bool=False,
-                                  verbose: bool=False) -> np.ndarray:
+
+def calculate_flux_for_magnitudes_array(
+    synth_spec: Spectrum1D,
+    bands: dict,
+    mag_range: np.ndarray,
+    anchor_band: str = "K",
+    band_centers_only: bool = False,
+    wavelengths=None,
+    pre_anchored: bool = False,
+    verbose: bool = False,
+) -> np.ndarray:
     """
     Calculate the flux values for a given spectrum over an array of magnitudes for each band and return it as a numpy array
 
@@ -263,20 +261,18 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
         # then follows from the model SED (not from re-scaling each band to ``mag``).
         mag_arr = np.asarray(mag_range, dtype=float)
         mag_scale = 10.0 ** (-0.4 * mag_arr)  # (n_mags,)
-        phot = synth_spec if pre_anchored else scale_spectrum_to_magnitude(
-            synth_spec=synth_spec, band=anchor_band, mag=0.0
-        )
+        phot = synth_spec if pre_anchored else scale_spectrum_to_magnitude(synth_spec=synth_spec, band=anchor_band, mag=0.0)
 
         flux_df = np.zeros((len(mag_range), len(bands)))
         for band in bands.keys():
             # find the index of the wavelength in the photometry wavelengths that is closest to the band wavelength
             # subtract the band wavelength from the photometry wavelengths, take the absolute value, and find the index of the minimum value
-            band_wavelength = (bands[band]["wl_center_angstroms"])
+            band_wavelength = bands[band]["wl_center_angstroms"]
             idx = (np.abs(phot.wavelength - band_wavelength)).argmin()
 
             # get the flux value at that index (at the anchor magnitude = 0)
             band_flux = phot.flux[idx]
-            band_flux = band_flux.value * ((bands[band]["wl_center_um"]**2) / (const.c.to(u.micron/u.s).value))
+            band_flux = band_flux.value * ((bands[band]["wl_center_um"] ** 2) / (const.c.to(u.micron / u.s).value))
 
             col = list(bands.keys()).index(band)
             flux_df[:, col] = mag_scale * band_flux
@@ -307,18 +303,14 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
     # scaled by one factor (so the anchor band matches the requested magnitude); every
     # other band's flux then follows from the model rather than being independently
     # rescaled to the same magnitude. Pre-anchored composites skip this step.
-    phot = synth_spec if pre_anchored else scale_spectrum_to_magnitude(
-        synth_spec=synth_spec, band=anchor_band, mag=0.0
-    )
+    phot = synth_spec if pre_anchored else scale_spectrum_to_magnitude(synth_spec=synth_spec, band=anchor_band, mag=0.0)
     spec_wl = phot.wavelength.to(u.angstrom).value
     spec_flux = phot.flux.value
 
     flux_arr = np.full((len(mag_range), wl_um.size), np.nan)
     for band in bands.keys():
         if "wl_range_um" not in bands[band]:
-            raise KeyError(
-                f"Band '{band}' is missing the 'wl_range_um' (lo, hi) key required when band_centers_only is False."
-            )
+            raise KeyError(f"Band '{band}' is missing the 'wl_range_um' (lo, hi) key required when band_centers_only is False.")
         lo, hi = bands[band]["wl_range_um"]
         band_mask = (wl_um >= lo) & (wl_um <= hi)
         if not band_mask.any():
@@ -344,25 +336,27 @@ def calculate_flux_for_magnitudes_array(synth_spec: Spectrum1D,
                     print(f"Band: {band}, {anchor_band}-mag: {mag}, Wavelength: {wl_um[w]:.4f} um, Flux: {flux_arr[m, w]}")
     return flux_arr
 
+
 def get_test_spectrum(teff=10000, logg=4.5, metallicity=-0.5, wl_lo=10828.540, wl_hi=26017.402, download=True):
     """
     Get a test spectrum from the Sonora grid with the given parameters
     """
     spectrum = PHOENIXSpectrum(
-            teff=teff,
-            logg=logg,
-            Z=metallicity,
-            wl_lo=wl_lo,
-            wl_hi=wl_hi,
-            download=download,
-        )
+        teff=teff,
+        logg=logg,
+        Z=metallicity,
+        wl_lo=wl_lo,
+        wl_hi=wl_hi,
+        download=download,
+    )
     return spectrum
+
 
 if __name__ == "__main__":
     # Example usage
     # Load a synthetic spectrum from the Sonora grid
     spectrum = get_test_spectrum()
-    
+
     # Define the bands and magnitude range to calculate the flux values for
     bands = {
         "J": {"wl_center_angstroms": 12300 * u.angstrom, "wl_center_um": 1.23},
@@ -370,8 +364,8 @@ if __name__ == "__main__":
         "K": {"wl_center_angstroms": 22000 * u.angstrom, "wl_center_um": 2.20},
     }
     mag_range = np.arange(10, 20, 1)
-    
+
     # Calculate the flux values for the given spectrum, bands, and magnitude range
     flux_df = calculate_flux_for_magnitudes(synth_spec=spectrum, bands=bands, mag_range=mag_range, verbose=True)
-    #flux_df.to_csv("flux_values.csv")
+    # flux_df.to_csv("flux_values.csv")
     print(flux_df.to_string())

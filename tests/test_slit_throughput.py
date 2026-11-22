@@ -1,4 +1,5 @@
 """Wavelength-dependent slit throughput (GMTNIRS_ETC.slit_throughput)."""
+
 import numpy as np
 import pytest
 
@@ -8,8 +9,11 @@ from GMTNIRS_ETC.slit_throughput import calculate_seeing, calculate_slit_through
 def test_gmtnirs_diffraction_mode_reference_values():
     # Reference numbers for AO-fed GMTNIRS: ~30% at 1.08 um and ~80% at 5.4 um.
     result = calculate_slit_throughput(
-        np.array([1.08, 5.4]), slit_width_arcsec=0.060, telescope_diameter_m=25.4,
-        mode="diffraction", wavefront_error_nm=185.0,
+        np.array([1.08, 5.4]),
+        slit_width_arcsec=0.060,
+        telescope_diameter_m=25.4,
+        mode="diffraction",
+        wavefront_error_nm=185.0,
     )
     assert 0.25 < result["throughput"][0] < 0.35
     assert 0.75 < result["throughput"][1] < 0.85

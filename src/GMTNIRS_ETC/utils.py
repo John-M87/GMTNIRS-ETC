@@ -3,8 +3,8 @@ import astropy.units as u
 import numpy as np
 import pandas as pd
 
-#from gollum.sonora import SonoraSpectrum
-#from gollum.phoenix import PHOENIXSpectrum, PHOENIXGrid
+# from gollum.sonora import SonoraSpectrum
+# from gollum.phoenix import PHOENIXSpectrum, PHOENIXGrid
 
 PLANK_CONST = 6.626e-27 * u.erg * u.s
 
@@ -12,18 +12,16 @@ PLANK_CONST = 6.626e-27 * u.erg * u.s
 ## SNR Utilities
 #############################
 
+
 ###########
 ## Signal calculations
 ###########
-def calculate_signal(band_total: np.ndarray,
-                    flux: np.ndarray,
-                    telescope_area: np.ndarray,
-                    integration_time: np.ndarray,
-                    resolving_power: np.ndarray,
-                    verbose=False) -> np.ndarray:
+def calculate_signal(
+    band_total: np.ndarray, flux: np.ndarray, telescope_area: np.ndarray, integration_time: np.ndarray, resolving_power: np.ndarray, verbose=False
+) -> np.ndarray:
     """
     Calculate the signal for a given band over an array of flux values using the formula:
-    S = 
+    S =
 
     Parameters
     ----------
@@ -39,19 +37,25 @@ def calculate_signal(band_total: np.ndarray,
         Resolution of the spectrograph
     """
     if verbose:
-        #print(f"Band total: {band_total}", f"Detector total SZM: {detector_total_szm}", f"Telescope area: {A_tel}", f"Exposure time: {t}", f"Resolution: {R}", f"Magnitude: {m}", f"Flux: {flux}")
-        print(f"Band total: {band_total}", f"Band flux: {flux}", f"Telescope area: {telescope_area}", f"Integration time: {integration_time}", f"Resolution: {resolving_power}")
-    #S = (band_total * (detector_total_szm * 10**(-0.4 * m)) * A_tel * t) / (h * R)
-    #S = (band_total * detector_total_szm * A_tel * t) / (h * R)
-    #S = (band_total * flux * detector_total_szm * A_tel * t) / (h * R)
+        # print(f"Band total: {band_total}", f"Detector total SZM: {detector_total_szm}", f"Telescope area: {A_tel}", f"Exposure time: {t}", f"Resolution: {R}", f"Magnitude: {m}", f"Flux: {flux}")
+        print(
+            f"Band total: {band_total}",
+            f"Band flux: {flux}",
+            f"Telescope area: {telescope_area}",
+            f"Integration time: {integration_time}",
+            f"Resolution: {resolving_power}",
+        )
+    # S = (band_total * (detector_total_szm * 10**(-0.4 * m)) * A_tel * t) / (h * R)
+    # S = (band_total * detector_total_szm * A_tel * t) / (h * R)
+    # S = (band_total * flux * detector_total_szm * A_tel * t) / (h * R)
     S = (band_total * flux * telescope_area * integration_time) / (PLANK_CONST * resolving_power)
     return S
+
 
 #####################
 ## Noise calculations
 #####################
-def calculate_shot_noise(signal: np.ndarray, 
-                         return_squared=True) -> np.ndarray:
+def calculate_shot_noise(signal: np.ndarray, return_squared=True) -> np.ndarray:
     """
     Calculate the shot noise for a given signal using the formula:
     N_shot = sqrt(S)
@@ -68,9 +72,8 @@ def calculate_shot_noise(signal: np.ndarray,
     N_shot = np.sqrt(signal)
     return N_shot
 
-def calculate_blackbody(wavelength: u.Quantity,
-                        telescope_temp: u.Quantity,
-                        verbose: bool = False) -> u.Quantity:
+
+def calculate_blackbody(wavelength: u.Quantity, telescope_temp: u.Quantity, verbose: bool = False) -> u.Quantity:
     """
     Calculate the blackbody radiation for a given wavelength and telescope temperature using the Planck function.
 
@@ -82,7 +85,7 @@ def calculate_blackbody(wavelength: u.Quantity,
         The temperature of the telescope in Kelvin
     verbose : bool, optional
         Whether to print the calculated blackbody radiation (default is False)
-    
+
     Returns
     -------
     B_nu : u.Quantity
@@ -90,23 +93,19 @@ def calculate_blackbody(wavelength: u.Quantity,
     """
     # Calculate the Planck function B_nu(T) at the given wavelength and telescope temperature
     # B_nu(T) = (2 h nu^3 / c^2) / (exp(h nu / k T) - 1), with nu = c / wavelength
-    B_nu = (2 * PLANK_CONST * (const.c.cgs / wavelength)**3 / const.c.cgs**2) / (np.exp((PLANK_CONST * const.c.cgs) / (wavelength * const.k_B.cgs * telescope_temp)) - 1)
-    
+    B_nu = (2 * PLANK_CONST * (const.c.cgs / wavelength) ** 3 / const.c.cgs**2) / (
+        np.exp((PLANK_CONST * const.c.cgs) / (wavelength * const.k_B.cgs * telescope_temp)) - 1
+    )
+
     if verbose:
         print(f"Planck function B_nu(T) at wavelength {wavelength} and telescope temperature {telescope_temp}: {B_nu}")
 
     return B_nu
 
-def calculate_background_noise(wavelength,
-                               telescope_temp,
-                               band_total,
-                               integration_time,
-                               num_pix,
-                               emissivity,
-                               resolving_power,
-                               etendue,
-                               telescope_area,
-                               return_squared=True):
+
+def calculate_background_noise(
+    wavelength, telescope_temp, band_total, integration_time, num_pix, emissivity, resolving_power, etendue, telescope_area, return_squared=True
+):
     """
     Calculate the background noise for a given band using the formula:
     N_{background} = \sqrt{S_{background}} = \sqrt{\frac{B_{\nu}(T) \times A_{tel} \times \Omega \times t \times \epsilon \times \eta \times n_{pix}}{h \times R}}
@@ -127,7 +126,7 @@ def calculate_background_noise(wavelength,
     # Calculate the background signal S_background using the formula:
     # S_{background} = \frac{B_{\nu}(T) \times A_{tel} \times \Omega \times t \times \epsilon \times \eta \times n_{pix}}{h \times R}
     # etendue == A_tel * Omega already, so do NOT multiply by telescope_area again.
-    #S_background = (B_nu * TELESCOPE_AREA * etendue * t * emissivity * detector_total_szm * npix) / (h * R)
+    # S_background = (B_nu * TELESCOPE_AREA * etendue * t * emissivity * detector_total_szm * npix) / (h * R)
     S_background = (B_nu * etendue * integration_time * emissivity * band_total * num_pix) / (PLANK_CONST * resolving_power)
 
     # Reduce to a dimensionless photon/electron count. B_nu carries the wavelength in
@@ -138,13 +137,14 @@ def calculate_background_noise(wavelength,
 
     if return_squared:
         return S_background
-    
+
     # Calculate the background noise N_background as the square root of S_background
     N_background = np.sqrt(S_background)
-    
+
     return N_background
 
-def calculate_read_noise(num_exposures, num_pix, read_noise_per_pixel_per_exposure = 5, return_squared=True):
+
+def calculate_read_noise(num_exposures, num_pix, read_noise_per_pixel_per_exposure=5, return_squared=True):
     """
     Calculate the read noise for a given band using the formula:
     N_{read} = \sqrt{n_{pix} \times read\_noise\_per\_pixel^2}
@@ -161,13 +161,14 @@ def calculate_read_noise(num_exposures, num_pix, read_noise_per_pixel_per_exposu
         Whether to return the squared read noise (default value is True)
     """
     S_read = num_exposures * num_pix * read_noise_per_pixel_per_exposure**2
-    
+
     if return_squared:
         return S_read
-    
+
     N_read = np.sqrt(S_read)
-    
+
     return N_read
+
 
 def calculate_dark_current_noise(dark_current, integration_time, num_pix, return_squared=True):
     """
@@ -186,29 +187,32 @@ def calculate_dark_current_noise(dark_current, integration_time, num_pix, return
         Whether to return the squared dark current noise (default value is True)
     """
     S_dark = dark_current * integration_time * num_pix
-    
+
     if return_squared:
         return S_dark
-    
+
     N_dark = np.sqrt(S_dark)
-    
+
     return N_dark
 
-def calculate_total_noise(band_info_dict: dict,
-                          num_pixels: int,
-                          magnitude_array: np.ndarray,
-                          flux: np.ndarray | pd.DataFrame,
-                          telescope_area: float,
-                          integration_time: float,
-                          telescope_temp: float,
-                          etendue: float,
-                          exposure_time: float,
-                          band: str | list[str] = "all",
-                          num_exposures: int = 1,
-                          dark_current: float = 0.02,
-                          read_noise_per_pixel_per_exposure: float = 5,
-                          signal: np.ndarray | None = None,
-                          return_dataframe: bool = True) -> pd.DataFrame:
+
+def calculate_total_noise(
+    band_info_dict: dict,
+    num_pixels: int,
+    magnitude_array: np.ndarray,
+    flux: np.ndarray | pd.DataFrame,
+    telescope_area: float,
+    integration_time: float,
+    telescope_temp: float,
+    etendue: float,
+    exposure_time: float,
+    band: str | list[str] = "all",
+    num_exposures: int = 1,
+    dark_current: float = 0.02,
+    read_noise_per_pixel_per_exposure: float = 5,
+    signal: np.ndarray | None = None,
+    return_dataframe: bool = True,
+) -> pd.DataFrame:
     """
     Calculate the total noise for a given band
 
@@ -242,7 +246,7 @@ def calculate_total_noise(band_info_dict: dict,
         The signal calculated from the calculate_signal function (default value is None)
     return_dataframe : bool, optional
         Whether to return the result as a pandas DataFrame or as a numpy array (default value is True)
-    
+
     Returns
     --------
     N: a dataframe with the bands as columns and the magnitudes as the index, containing the total noise for each band at each magnitude.
@@ -294,17 +298,13 @@ def calculate_total_noise(band_info_dict: dict,
         telescope_area=telescope_area,
     )
 
-    noise_arr = np.sqrt(
-        calculate_shot_noise(signal).value
-        + background_noise.value
-        + read_noise
-        + dark_current_noise.value
-    )
+    noise_arr = np.sqrt(calculate_shot_noise(signal).value + background_noise.value + read_noise + dark_current_noise.value)
 
     if return_dataframe:
         return pd.DataFrame(noise_arr, index=magnitude_array, columns=bands_to_calc)
     else:
         return noise_arr
+
 
 def calculate_SNR(signal: np.ndarray, noise: np.ndarray) -> np.ndarray:
     """
@@ -317,7 +317,7 @@ def calculate_SNR(signal: np.ndarray, noise: np.ndarray) -> np.ndarray:
         The signal as an array with shape (n_mags, n_bands)
     noise : np.ndarray
         The noise as an array with shape (n_mags, n_bands)
-    
+
     Returns
     -------
     np.ndarray
@@ -325,6 +325,7 @@ def calculate_SNR(signal: np.ndarray, noise: np.ndarray) -> np.ndarray:
     """
     SNR = signal / noise
     return SNR
+
 
 if __name__ == "__main__":
     # Example usage
@@ -335,41 +336,69 @@ if __name__ == "__main__":
     BAND_MAG = 14.0
 
     BAND_INFO_DICT = {
-        "J": {"wl_center_angstroms": BAND_UM["J"]*1e4 * u.angstrom, "color": "purple", "wl_center_um": BAND_UM["J"], "R": 65000, "mag": BAND_MAG, "emissivity": 0.27, "SZM": 1.63e-20 * u.erg / (u.s *u.Hz * u.cm**2)}, # convert to erg/s*cm^2*Hz
-        "H": {"wl_center_angstroms": BAND_UM["H"]*1e4 * u.angstrom, "color": "blue", "wl_center_um": BAND_UM["H"], "R": 65000, "mag": BAND_MAG, "emissivity": 0.27, "SZM": 1.05e-20 * u.erg / (u.s *u.Hz * u.cm**2)},
-        "K": {"wl_center_angstroms": BAND_UM["K"]*1e4 * u.angstrom, "color": "green", "wl_center_um": BAND_UM["K"], "R": 65000, "mag": BAND_MAG, "emissivity": 0.27, "SZM": 6.67e-21 * u.erg / (u.s *u.Hz * u.cm**2)},
+        "J": {
+            "wl_center_angstroms": BAND_UM["J"] * 1e4 * u.angstrom,
+            "color": "purple",
+            "wl_center_um": BAND_UM["J"],
+            "R": 65000,
+            "mag": BAND_MAG,
+            "emissivity": 0.27,
+            "SZM": 1.63e-20 * u.erg / (u.s * u.Hz * u.cm**2),
+        },  # convert to erg/s*cm^2*Hz
+        "H": {
+            "wl_center_angstroms": BAND_UM["H"] * 1e4 * u.angstrom,
+            "color": "blue",
+            "wl_center_um": BAND_UM["H"],
+            "R": 65000,
+            "mag": BAND_MAG,
+            "emissivity": 0.27,
+            "SZM": 1.05e-20 * u.erg / (u.s * u.Hz * u.cm**2),
+        },
+        "K": {
+            "wl_center_angstroms": BAND_UM["K"] * 1e4 * u.angstrom,
+            "color": "green",
+            "wl_center_um": BAND_UM["K"],
+            "R": 65000,
+            "mag": BAND_MAG,
+            "emissivity": 0.27,
+            "SZM": 6.67e-21 * u.erg / (u.s * u.Hz * u.cm**2),
+        },
     }
-    
+
     from GMTNIRS_ETC.throughput import format_throughput_data, get_throughput_per_band, load_throughput_data
-    throughput_data_df = load_throughput_data("/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv")
+
+    throughput_data_df = load_throughput_data(
+        "/Users/johnny/Documents/GitHub/UTREU/Gollum-streamlit/data/throughput_sheets/GMTNIRS/GMTNIRS_Throughput.csv"
+    )
     throughput_data_df_formatted = format_throughput_data(throughput_data_df, bands=list(BAND_INFO_DICT.keys()))
     total_throughput = get_throughput_per_band(throughput_data_df_formatted, bands=list(BAND_INFO_DICT.keys()))
     for band in BAND_INFO_DICT.keys():
         BAND_INFO_DICT[band]["total_band_throughput"] = total_throughput.loc["total_band_throughput", band]
-    
-    #print(BAND_INFO_DICT)
+
+    # print(BAND_INFO_DICT)
 
     band = ["J", "H"]
     num_pixels = 100
-    #magnitude = 14
+    # magnitude = 14
     magnitude_array = np.arange(15, 20, 1)
-    
-    #flux = 1e-29 * u.erg / (u.s * u.cm**2 * u.Hz) # Example flux value in erg/s/cm^2/Hz
+
+    # flux = 1e-29 * u.erg / (u.s * u.cm**2 * u.Hz) # Example flux value in erg/s/cm^2/Hz
     from GMTNIRS_ETC.photometry_utils import calculate_flux_for_magnitudes, get_test_spectrum
+
     synth_spec = get_test_spectrum()
     flux = calculate_flux_for_magnitudes(synth_spec, BAND_INFO_DICT, magnitude_array)
-    #print(flux.to_string())
-    
-    TELESCOPE_TEMP = 275 * u.K # K 
-    TELESCOPE_AREA = 3680000 * u.cm**2 # cm^2
-    AOMEGA = 4.15e-08 * u.sr * u.cm**2 # The etendue, the product of the telescope area and the solid angle of a single pixel.
+    # print(flux.to_string())
 
-    exposure_time = 300 * u.s # 5 minute exposure time
-    num_exposures = 3600/exposure_time.value # number of exposures in 1 hour
+    TELESCOPE_TEMP = 275 * u.K  # K
+    TELESCOPE_AREA = 3680000 * u.cm**2  # cm^2
+    AOMEGA = 4.15e-08 * u.sr * u.cm**2  # The etendue, the product of the telescope area and the solid angle of a single pixel.
+
+    exposure_time = 300 * u.s  # 5 minute exposure time
+    num_exposures = 3600 / exposure_time.value  # number of exposures in 1 hour
     integration_time = exposure_time * num_exposures
 
-    read_noise_per_pixel_per_exposure = 5 # electrons per pixel per exposure
-    dark_current = 0.02 # electrons/s
+    read_noise_per_pixel_per_exposure = 5  # electrons per pixel per exposure
+    dark_current = 0.02  # electrons/s
 
     total_noise = calculate_total_noise(
         band_info_dict=BAND_INFO_DICT,
@@ -384,7 +413,7 @@ if __name__ == "__main__":
         band=band,
         num_exposures=num_exposures,
         dark_current=dark_current,
-        read_noise_per_pixel_per_exposure=read_noise_per_pixel_per_exposure
+        read_noise_per_pixel_per_exposure=read_noise_per_pixel_per_exposure,
     )
 
     print(f"Total noise for band {band}:\n{total_noise.to_string()}")

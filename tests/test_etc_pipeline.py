@@ -1,4 +1,5 @@
 """End-to-end ETC pipeline (GMTNIRS_ETC.etc_pipeline), run offline on a flat spectrum."""
+
 import numpy as np
 import pytest
 
@@ -72,9 +73,7 @@ def test_telluric_transmission_scales_signal(flat_spectrum):
 
 def _row_product(cfg, name):
     """Per-band product of the throughput-sheet rows whose Object is ``name``."""
-    fmt = format_throughput_data(
-        load_throughput_data(get_throughput_csv_path(cfg.instrument_config)), bands=list(cfg.bands)
-    )
+    fmt = format_throughput_data(load_throughput_data(get_throughput_csv_path(cfg.instrument_config)), bands=list(cfg.bands))
     rows = fmt[fmt["Object"].astype(str).str.strip().str.lower() == name.lower()]
     return {b: float(rows[b].astype(float).prod()) for b in cfg.bands}
 
@@ -87,7 +86,8 @@ def test_telluric_model_replaces_static_atmosphere_row(flat_spectrum, instrument
     wave = np.linspace(1.0, 5.5, 50)
     on = run_etc(
         make_config(instrument, telluric=TelluricConfig(enabled=True)),
-        flat_spectrum, telluric_curve=(wave, np.ones_like(wave)),
+        flat_spectrum,
+        telluric_curve=(wave, np.ones_like(wave)),
     )
     atm = _row_product(off_cfg, "Atmosphere")
     for band in off_cfg.bands:

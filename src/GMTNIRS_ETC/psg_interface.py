@@ -37,6 +37,7 @@ DEFAULT_TELLURIC_TEMPLATE = os.path.normpath(
     )
 )
 
+
 #####################################################################
 ## Config parsing / serialisation
 #####################################################################
@@ -67,9 +68,10 @@ def parse_psg_config(config: str) -> "OrderedDict[str, str]":
         if closing == -1:
             continue
         key = line[1:closing]
-        value = line[closing + 1:]
+        value = line[closing + 1 :]
         parsed[key] = value
     return parsed
+
 
 def load_psg_config(file_path: str = DEFAULT_TELLURIC_TEMPLATE) -> "OrderedDict[str, str]":
     """
@@ -88,6 +90,7 @@ def load_psg_config(file_path: str = DEFAULT_TELLURIC_TEMPLATE) -> "OrderedDict[
     """
     with open(file_path) as f:
         return parse_psg_config(f.read())
+
 
 def format_psg_config(config: Union[str, "OrderedDict[str, str]", dict]) -> str:
     """
@@ -108,6 +111,7 @@ def format_psg_config(config: Union[str, "OrderedDict[str, str]", dict]) -> str:
         return config if config.endswith("\n") else config + "\n"
     lines = [f"<{key}>{value}" for key, value in config.items()]
     return "\n".join(lines) + "\n"
+
 
 #####################################################################
 ## Editing telluric model parameters
@@ -136,6 +140,7 @@ def set_config_value(
     """
     config[key] = str(value)
     return config
+
 
 def set_telluric_parameters(
     config: Union[str, "OrderedDict[str, str]", dict],
@@ -233,6 +238,7 @@ def set_telluric_parameters(
 
     return config
 
+
 def _scale_gas_abundance(
     config: Union["OrderedDict[str, str]", dict],
     gas: str,
@@ -258,20 +264,17 @@ def _scale_gas_abundance(
         If ``gas`` is not listed in ``ATMOSPHERE-GAS``.
     """
     if "ATMOSPHERE-GAS" not in config or "ATMOSPHERE-ABUN" not in config:
-        raise KeyError(
-            "Configuration is missing ATMOSPHERE-GAS / ATMOSPHERE-ABUN entries."
-        )
+        raise KeyError("Configuration is missing ATMOSPHERE-GAS / ATMOSPHERE-ABUN entries.")
 
     gases = [g.strip() for g in config["ATMOSPHERE-GAS"].split(",")]
     if gas not in gases:
-        raise ValueError(
-            f"Gas {gas!r} not found in ATMOSPHERE-GAS ({config['ATMOSPHERE-GAS']})."
-        )
+        raise ValueError(f"Gas {gas!r} not found in ATMOSPHERE-GAS ({config['ATMOSPHERE-GAS']}).")
 
     abundances = [a.strip() for a in config["ATMOSPHERE-ABUN"].split(",")]
     index = gases.index(gas)
     abundances[index] = str(float(abundances[index]) * float(scale))
     config["ATMOSPHERE-ABUN"] = ",".join(abundances)
+
 
 #####################################################################
 ## Querying the PSG API
@@ -322,6 +325,7 @@ def run_psg(
     response.raise_for_status()
     return response.text
 
+
 def parse_psg_spectrum(psg_output: str) -> pd.DataFrame:
     """
     Parse a PSG spectrum response into a :class:`pandas.DataFrame`.
@@ -357,9 +361,7 @@ def parse_psg_spectrum(psg_output: str) -> pd.DataFrame:
         data_lines.append(stripped)
 
     if not data_lines:
-        raise ValueError(
-            "PSG returned no spectral data. Response was:\n" + psg_output.strip()
-        )
+        raise ValueError("PSG returned no spectral data. Response was:\n" + psg_output.strip())
 
     data = np.genfromtxt(io.StringIO("\n".join(data_lines)))
     if data.ndim == 1:
@@ -372,6 +374,7 @@ def parse_psg_spectrum(psg_output: str) -> pd.DataFrame:
         columns = ["Wave"] + [f"col{i}" for i in range(1, n_cols)]
 
     return pd.DataFrame(data, columns=columns)
+
 
 def query_telluric_model(
     template: str = DEFAULT_TELLURIC_TEMPLATE,

@@ -1,4 +1,5 @@
 """Magnitude anchoring and flux calculation (GMTNIRS_ETC.photometry_utils)."""
+
 import astropy.units as u
 import numpy as np
 import pytest
@@ -13,27 +14,21 @@ K_BAND = {"K": {"wl_center_angstroms": 22000 * u.angstrom, "wl_center_um": 2.2, 
 
 def test_k_zero_mag_matches_2mass_zero_point(flat_spectrum):
     # A K = 0 source has f_nu ~ 666.7 Jy at the 2MASS Ks isophotal wavelength (2.159 um).
-    flux = calculate_flux_for_magnitudes_array(
-        flat_spectrum, K_BAND, mag_range=np.array([0.0]), anchor_band="K", wavelengths=np.array([2.159])
-    )
+    flux = calculate_flux_for_magnitudes_array(flat_spectrum, K_BAND, mag_range=np.array([0.0]), anchor_band="K", wavelengths=np.array([2.159]))
     f_nu_jy = (flux[0, 0] * u.erg / u.s / u.cm**2 / u.Hz).to(u.Jy).value
     assert f_nu_jy == pytest.approx(666.7, rel=0.01)
 
 
 def test_flux_scales_with_magnitude_and_is_nan_outside_bands(flat_spectrum):
     wl = np.array([1.5, 2.2])  # 1.5 um is outside the K band
-    flux = calculate_flux_for_magnitudes_array(
-        flat_spectrum, K_BAND, mag_range=np.array([10.0, 15.0]), anchor_band="K", wavelengths=wl
-    )
+    flux = calculate_flux_for_magnitudes_array(flat_spectrum, K_BAND, mag_range=np.array([10.0, 15.0]), anchor_band="K", wavelengths=wl)
     assert flux.shape == (2, 2)
     assert np.all(np.isnan(flux[:, 0]))
     assert flux[0, 1] / flux[1, 1] == pytest.approx(100.0)
 
 
 def test_flat_f_lambda_converts_to_f_nu_as_lambda_squared(flat_spectrum):
-    flux = calculate_flux_for_magnitudes_array(
-        flat_spectrum, K_BAND, mag_range=np.array([0.0]), anchor_band="K", wavelengths=np.array([2.0, 2.4])
-    )
+    flux = calculate_flux_for_magnitudes_array(flat_spectrum, K_BAND, mag_range=np.array([0.0]), anchor_band="K", wavelengths=np.array([2.0, 2.4]))
     assert flux[0, 1] / flux[0, 0] == pytest.approx((2.4 / 2.0) ** 2, rel=1e-3)
 
 

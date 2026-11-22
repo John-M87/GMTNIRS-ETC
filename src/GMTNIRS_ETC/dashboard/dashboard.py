@@ -53,9 +53,7 @@ PHOENIX_TEFF_POINTS = np.hstack(
     )
 ).astype(int)
 PHOENIX_LOGG_POINTS = np.round(np.arange(0.0, 6.01, 0.5), 2)
-PHOENIX_METALLICITY_POINTS = np.array(
-    [-4.0, -3.0, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0]
-)
+PHOENIX_METALLICITY_POINTS = np.array([-4.0, -3.0, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0])
 
 # Label for the user-supplied CSV model option (base model and components).
 CUSTOM_MODEL_CHOICE = "Custom (CSV upload)"
@@ -80,13 +78,11 @@ CUSTOM_CSV_HELP = (
 # wrapped here with Streamlit caching for the dashboard.
 load_instrument_registry = st.cache_data(show_spinner=False)(_load_instrument_registry)
 load_instrument_config = st.cache_data(show_spinner=False)(_load_instrument_config)
-query_telluric_curve = st.cache_data(show_spinner="Querying PSG telluric model…")(
-    _query_telluric_curve
-)
+query_telluric_curve = st.cache_data(show_spinner="Querying PSG telluric model…")(_query_telluric_curve)
 
 # Page config
 st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
-#st.title("Gollum Spectrum Explorer")
+# st.title("Gollum Spectrum Explorer")
 
 # ---------------------------------------------------------------------------
 # Main controls - models container (left) and ETC container (right), laid out
@@ -117,7 +113,7 @@ else:
 # Main controls - model parameters (same container as the model selection)
 # ---------------------------------------------------------------------------
 params_box = model_box
-#params_box.subheader("Model Parameters")
+# params_box.subheader("Model Parameters")
 
 if model_choice == "PHOENIX":
     teff_points = PHOENIX_TEFF_POINTS
@@ -140,9 +136,11 @@ else:
     default_metallicity = 0.0
     default_wl_lo, default_wl_hi = 10750.0, 54000.0
 
+
 def _closest_index(points, value):
     """Index of the grid point closest to ``value`` (for default selection)."""
     return int(np.argmin(np.abs(np.asarray(points, dtype=float) - value)))
+
 
 custom_base_file = None
 custom_base_wl_unit = "Angstrom"
@@ -190,12 +188,8 @@ else:
 
 # Human-readable descriptions of the base model, reused in labels and titles.
 if model_choice == CUSTOM_MODEL_CHOICE:
-    base_model_label = (
-        f"Custom ({custom_base_file.name})" if custom_base_file else "Custom model"
-    )
-    base_params_label = (
-        f"File: {custom_base_file.name}" if custom_base_file else "No file uploaded"
-    )
+    base_model_label = f"Custom ({custom_base_file.name})" if custom_base_file else "Custom model"
+    base_params_label = f"File: {custom_base_file.name}" if custom_base_file else "No file uploaded"
 else:
     base_model_label = f"{model_choice} {teff} K"
     base_params_label = f"Teff = {teff} K  |  log g = {logg}  |  [M/H] = {metallicity}"
@@ -302,18 +296,17 @@ with _etc_expander_cols[1].expander("Telescope & detector"):
         format="%.3e",
     )
     num_pixels = st.number_input("Number of pixels", value=etc_defaults.num_pixels, min_value=1, step=1)
-    read_noise_per_pixel = st.number_input(
-        "Read noise (e⁻/pix/exposure)", value=etc_defaults.read_noise_e, min_value=0.0, step=0.5
-    )
-    dark_current = st.number_input(
-        "Dark current (e⁻/s)", value=etc_defaults.dark_current_e_per_s, min_value=0.0, step=0.01, format="%.3f"
-    )
+    read_noise_per_pixel = st.number_input("Read noise (e⁻/pix/exposure)", value=etc_defaults.read_noise_e, min_value=0.0, step=0.5)
+    dark_current = st.number_input("Dark current (e⁻/s)", value=etc_defaults.dark_current_e_per_s, min_value=0.0, step=0.01, format="%.3f")
 
 _etc_expander_cols2 = etc_box.columns(2)
 with _etc_expander_cols2[0].expander("Exposure"):
     exposure_time = st.number_input("Exposure time (s)", value=etc_defaults.exposure_time_s, min_value=1.0, step=10.0)
     total_time = st.number_input(
-        "Total integration time (s)", value=etc_defaults.total_time_s, min_value=1.0, step=60.0,
+        "Total integration time (s)",
+        value=etc_defaults.total_time_s,
+        min_value=1.0,
+        step=60.0,
         help="Total on-sky time; the number of exposures is total / exposure time.",
     )
     per_band_exposure = st.checkbox(
@@ -345,25 +338,24 @@ with _etc_expander_cols2[0].expander("Exposure"):
                 key=f"n_exp_{_bnd}",
             )
             band_exposure_settings[_bnd] = (float(_band_exp_time), int(_band_n_exp))
-            st.caption(
-                f"{_bnd}: total integration = {_band_exp_time * _band_n_exp:,.0f} s"
-            )
+            st.caption(f"{_bnd}: total integration = {_band_exp_time * _band_n_exp:,.0f} s")
 
 with _etc_expander_cols2[1].expander("Wavelength grid"):
-    n_wl_points = st.number_input(
-        "Wavelength grid points", value=etc_defaults.n_wl_points, min_value=500, max_value=40000, step=500
-    )
+    n_wl_points = st.number_input("Wavelength grid points", value=etc_defaults.n_wl_points, min_value=500, max_value=40000, step=500)
 
 # Master state shared by the two "Apply PSG telluric model" toggles (one in the ETC controls below, one in the Telluric tab).
 # Both widgets read from and write to this key via callbacks so they always stay in sync.
 if "telluric_enabled" not in st.session_state:
     st.session_state["telluric_enabled"] = False
 
+
 def _sync_telluric_from_controls():
     st.session_state["telluric_enabled"] = st.session_state["use_telluric_controls"]
 
+
 def _sync_telluric_from_tab():
     st.session_state["telluric_enabled"] = st.session_state["use_telluric_tab"]
+
 
 with etc_box.expander("PSG telluric parameters"):
     st.session_state["use_telluric_controls"] = st.session_state["telluric_enabled"]
@@ -373,10 +365,7 @@ with etc_box.expander("PSG telluric parameters"):
         on_change=_sync_telluric_from_controls,
         help="Query the Planetary Spectrum Generator for atmospheric transmittance (requires network access; may be slow).",
     )
-    st.caption(
-        "Atmospheric model parameters sent to the Planetary Spectrum Generator "
-        "when 'Apply PSG telluric model' is enabled."
-    )
+    st.caption("Atmospheric model parameters sent to the Planetary Spectrum Generator when 'Apply PSG telluric model' is enabled.")
     psg_observatory_altitude = st.number_input(
         "Observatory altitude (km)",
         value=etc_defaults.telluric.observatory_altitude_km,
@@ -444,7 +433,7 @@ with etc_box.expander("Slit throughput"):
         slit_mode = slit_info.get("mode", "seeing")
         st.caption(
             f"Mode: **{slit_mode}**  |  slit width: "
-            f"{float(slit_info['slit_width_arcsec']):.3f}\"  |  telescope diameter: "
+            f'{float(slit_info["slit_width_arcsec"]):.3f}"  |  telescope diameter: '
             f"{float(slit_info['telescope_diameter_m']):.1f} m (from the instrument config)"
         )
         if slit_mode == "seeing":
@@ -480,10 +469,7 @@ with etc_box.expander("Slit throughput"):
             slit_seeing_ref_wl = etc_defaults.slit.seeing_ref_wl_um
     else:
         use_slit_model = False
-        st.caption(
-            "This instrument's config has no 'slit_info' block; the static "
-            "'Slit' row from the throughput sheet is used instead."
-        )
+        st.caption("This instrument's config has no 'slit_info' block; the static 'Slit' row from the throughput sheet is used instead.")
 
 # ---------------------------------------------------------------------------
 # Main controls - post-processing (collapsible inside the models container)
@@ -597,27 +583,37 @@ with components_box:
         else:
             if comp_model == "PHOENIX":
                 _c_teff_pts, _c_logg_pts, _c_z_pts = (
-                    PHOENIX_TEFF_POINTS, PHOENIX_LOGG_POINTS, PHOENIX_METALLICITY_POINTS,
+                    PHOENIX_TEFF_POINTS,
+                    PHOENIX_LOGG_POINTS,
+                    PHOENIX_METALLICITY_POINTS,
                 )
                 _c_def_teff, _c_def_logg, _c_def_z = 3000, 5.0, 0.0
             else:
                 _c_teff_pts, _c_logg_pts, _c_z_pts = (
-                    SONORA_TEFF_POINTS, SONORA_LOGG_POINTS, SONORA_METALLICITY_POINTS,
+                    SONORA_TEFF_POINTS,
+                    SONORA_LOGG_POINTS,
+                    SONORA_METALLICITY_POINTS,
                 )
                 _c_def_teff, _c_def_logg, _c_def_z = 1000, 5.0, 0.0
 
             _c_param_cols = st.columns(3)
             comp_teff = _c_param_cols[0].selectbox(
-                "Teff (K)", options=list(_c_teff_pts),
-                index=_closest_index(_c_teff_pts, _c_def_teff), key=f"comp_teff_{comp_id}",
+                "Teff (K)",
+                options=list(_c_teff_pts),
+                index=_closest_index(_c_teff_pts, _c_def_teff),
+                key=f"comp_teff_{comp_id}",
             )
             comp_logg = _c_param_cols[1].selectbox(
-                "log g", options=list(_c_logg_pts),
-                index=_closest_index(_c_logg_pts, _c_def_logg), key=f"comp_logg_{comp_id}",
+                "log g",
+                options=list(_c_logg_pts),
+                index=_closest_index(_c_logg_pts, _c_def_logg),
+                key=f"comp_logg_{comp_id}",
             )
             comp_z = _c_param_cols[2].selectbox(
-                "[M/H]", options=list(_c_z_pts),
-                index=_closest_index(_c_z_pts, _c_def_z), key=f"comp_z_{comp_id}",
+                "[M/H]",
+                options=list(_c_z_pts),
+                index=_closest_index(_c_z_pts, _c_def_z),
+                key=f"comp_z_{comp_id}",
             )
         comp_contrast = st.number_input(
             f"Contrast \u0394mag ({etc_anchor_band} band)",
@@ -629,19 +625,35 @@ with components_box:
         )
         _c_pp_cols = st.columns(4)
         comp_vsini = _c_pp_cols[0].number_input(
-            "v sin i (km/s)", min_value=0.0, max_value=200.0, value=0.0, step=1.0,
+            "v sin i (km/s)",
+            min_value=0.0,
+            max_value=200.0,
+            value=0.0,
+            step=1.0,
             key=f"comp_vsini_{comp_id}",
         )
         comp_u1 = _c_pp_cols[1].number_input(
-            "u\u2081", min_value=0.0, max_value=1.0, value=0.0, step=0.05,
+            "u\u2081",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.0,
+            step=0.05,
             key=f"comp_u1_{comp_id}",
         )
         comp_u2 = _c_pp_cols[2].number_input(
-            "u\u2082", min_value=0.0, max_value=1.0, value=0.0, step=0.05,
+            "u\u2082",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.0,
+            step=0.05,
             key=f"comp_u2_{comp_id}",
         )
         comp_rv = _c_pp_cols[3].number_input(
-            "RV (km/s)", min_value=-500.0, max_value=500.0, value=0.0, step=1.0,
+            "RV (km/s)",
+            min_value=-500.0,
+            max_value=500.0,
+            value=0.0,
+            step=1.0,
             key=f"comp_rv_{comp_id}",
         )
         extra_components.append(
@@ -662,21 +674,11 @@ with components_box:
             }
         )
 
-    _missing_csv_ids = [
-        comp["id"]
-        for comp in extra_components
-        if comp["model"] == CUSTOM_MODEL_CHOICE and comp["csv_bytes"] is None
-    ]
+    _missing_csv_ids = [comp["id"] for comp in extra_components if comp["model"] == CUSTOM_MODEL_CHOICE and comp["csv_bytes"] is None]
     if _missing_csv_ids:
-        st.warning(
-            "Ignoring component(s) without an uploaded CSV: "
-            + ", ".join(str(cid) for cid in _missing_csv_ids)
-        )
-        extra_components = [
-            comp
-            for comp in extra_components
-            if not (comp["model"] == CUSTOM_MODEL_CHOICE and comp["csv_bytes"] is None)
-        ]
+        st.warning("Ignoring component(s) without an uploaded CSV: " + ", ".join(str(cid) for cid in _missing_csv_ids))
+        extra_components = [comp for comp in extra_components if not (comp["model"] == CUSTOM_MODEL_CHOICE and comp["csv_bytes"] is None)]
+
 
 # Load & plot spectrum
 @st.cache_resource(show_spinner="Loading spectrum…")
@@ -697,13 +699,15 @@ def load_spectrum(model_choice, teff, logg, metallicity, wl_lo, wl_hi, download)
         metallicity=float(metallicity),
         wl_lo=wl_lo,
         wl_hi=wl_hi,
-        #download=download,
+        # download=download,
     )
+
 
 @st.cache_resource(show_spinner="Parsing custom model CSV\u2026")
 def parse_custom_csv_cached(csv_bytes, wl_unit):
     """Parse an uploaded CSV into a PrecomputedSpectrum (cached on file bytes)."""
     return parse_custom_model_csv(csv_bytes, wl_unit)
+
 
 def load_custom_spectrum(csv_bytes, wl_unit, wl_lo_angstrom, wl_hi_angstrom):
     """Return the uploaded custom spectrum sliced to the given Angstrom range."""
@@ -716,20 +720,20 @@ def load_custom_spectrum(csv_bytes, wl_unit, wl_lo_angstrom, wl_hi_angstrom):
             f"not overlap the requested wavelength range "
             f"({wl_lo_angstrom:.0f}-{wl_hi_angstrom:.0f} \u00c5)."
         )
-    return PrecomputedSpectrum(
-        spectral_axis=full_spec.wavelength[mask], flux=full_spec.flux[mask]
-    )
+    return PrecomputedSpectrum(spectral_axis=full_spec.wavelength[mask], flux=full_spec.flux[mask])
+
 
 def get_base_spectrum(wl_lo_angstrom, wl_hi_angstrom):
     """Load the base model (grid or custom CSV) over the given Angstrom range."""
     if model_choice == CUSTOM_MODEL_CHOICE:
         return load_custom_spectrum(
-            custom_base_file.getvalue(), custom_base_wl_unit,
-            float(wl_lo_angstrom), float(wl_hi_angstrom),
+            custom_base_file.getvalue(),
+            custom_base_wl_unit,
+            float(wl_lo_angstrom),
+            float(wl_hi_angstrom),
         )
-    return load_spectrum(
-        model_choice, teff, logg, metallicity, wl_lo_angstrom, wl_hi_angstrom, download
-    )
+    return load_spectrum(model_choice, teff, logg, metallicity, wl_lo_angstrom, wl_hi_angstrom, download)
+
 
 def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
     """Warn when a custom CSV does not cover the magnitude reference band.
@@ -756,6 +760,7 @@ def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
             "spectra and the ETC) may fail or give unreliable results."
         )
 
+
 def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val):
     """Apply rotational broadening + RV shift with explicit per-component values."""
     processed_spec = spectrum
@@ -771,6 +776,7 @@ def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val)
             st.warning(f"RV shift failed: {exc}")
     return processed_spec
 
+
 def apply_post_processing(spectrum):
     """Apply the shared post-processing chain (rotational broadening + RV shift).
 
@@ -779,31 +785,39 @@ def apply_post_processing(spectrum):
     """
     return apply_component_post_processing(spectrum, vsini, u1, u2, rv)
 
+
 def load_processed_components(wl_lo_angstrom, wl_hi_angstrom):
     """Load and post-process each additional component over the given range."""
     comp_spectra = []
     for comp in extra_components:
         if comp["model"] == CUSTOM_MODEL_CHOICE:
             cspec = load_custom_spectrum(
-                comp["csv_bytes"], comp["csv_wl_unit"],
-                float(wl_lo_angstrom), float(wl_hi_angstrom),
+                comp["csv_bytes"],
+                comp["csv_wl_unit"],
+                float(wl_lo_angstrom),
+                float(wl_hi_angstrom),
             )
         else:
             cspec = load_spectrum(
-                comp["model"], comp["teff"], comp["logg"], comp["metallicity"],
-                wl_lo_angstrom, wl_hi_angstrom, download,
+                comp["model"],
+                comp["teff"],
+                comp["logg"],
+                comp["metallicity"],
+                wl_lo_angstrom,
+                wl_hi_angstrom,
+                download,
             )
-        cspec = apply_component_post_processing(
-            cspec, comp["vsini"], comp["u1"], comp["u2"], comp["rv"]
-        )
+        cspec = apply_component_post_processing(cspec, comp["vsini"], comp["u1"], comp["u2"], comp["rv"])
         comp_spectra.append(cspec)
     return comp_spectra
+
 
 def component_label(comp):
     """Short human-readable description of an additional component's model."""
     if comp["model"] == CUSTOM_MODEL_CHOICE:
         return f"Custom ({comp['csv_name']})"
     return f"{comp['model']} {comp['teff']} K"
+
 
 if wl_lo >= wl_hi:
     st.error("Min wavelength must be less than Max wavelength.")
@@ -815,14 +829,10 @@ if model_choice == CUSTOM_MODEL_CHOICE and custom_base_file is None:
 
 # Warn early when a custom model cannot cover the magnitude reference band.
 if model_choice == CUSTOM_MODEL_CHOICE:
-    warn_if_missing_anchor_coverage(
-        custom_base_file.getvalue(), custom_base_wl_unit, "The custom base model"
-    )
+    warn_if_missing_anchor_coverage(custom_base_file.getvalue(), custom_base_wl_unit, "The custom base model")
 for _comp in extra_components:
     if _comp["model"] == CUSTOM_MODEL_CHOICE:
-        warn_if_missing_anchor_coverage(
-            _comp["csv_bytes"], _comp["csv_wl_unit"], f"Component {_comp['id']}"
-        )
+        warn_if_missing_anchor_coverage(_comp["csv_bytes"], _comp["csv_wl_unit"], f"Component {_comp['id']}")
 
 try:
     spec = get_base_spectrum(wl_lo, wl_hi)
@@ -856,9 +866,7 @@ if extra_components:
     try:
         comp_spectra = [processed] + load_processed_components(wl_lo, wl_hi)
         contrasts = [0.0] + [comp["contrast"] for comp in extra_components]
-        composite, anchored_components = build_composite_spectrum(
-            comp_spectra, contrasts, anchor_band=etc_anchor_band, return_components=True
-        )
+        composite, anchored_components = build_composite_spectrum(comp_spectra, contrasts, anchor_band=etc_anchor_band, return_components=True)
         composite_display_components = [
             (
                 f"Base: {base_model_label}  \u0394m=0",
@@ -898,6 +906,7 @@ elif composite_active:
 else:
     flux_label = f"Flux ({spec.flux.unit})"
 
+
 # ---------------------------------------------------------------------------
 # ETC pipeline (see GMTNIRS_ETC.etc_pipeline)
 # ---------------------------------------------------------------------------
@@ -927,9 +936,7 @@ def build_etc_config(include_between_bands=False):
             zenith_angle_deg=float(psg_zenith_angle),
             water_scale=float(psg_water_scale),
             surface_temperature_K=float(psg_surface_temperature),
-            surface_pressure_mbar=(
-                float(psg_surface_pressure) if psg_override_pressure else None
-            ),
+            surface_pressure_mbar=(float(psg_surface_pressure) if psg_override_pressure else None),
         ),
         slit=SlitConfig(
             enabled=bool(use_slit_model),
@@ -938,6 +945,7 @@ def build_etc_config(include_between_bands=False):
             wavefront_error_nm=float(slit_wavefront_error) if use_slit_model else None,
         ),
     )
+
 
 def compute_etc(config):
     """Load the model spectra over the ETC span and run the ETC pipeline.
@@ -958,10 +966,9 @@ def compute_etc(config):
         )
     telluric_curve = None
     if config.telluric.enabled:
-        telluric_curve = query_telluric_curve(
-            telluric_band_specs(config), config.telluric.psg_params()
-        )
+        telluric_curve = query_telluric_curve(telluric_band_specs(config), config.telluric.psg_params())
     return run_etc(config, base_spec, components, telluric_curve=telluric_curve)
+
 
 # ---------------------------------------------------------------------------
 # Dashboard tabs
@@ -986,10 +993,7 @@ with tab_model:
         "Show wavelengths between bands",
         value=True,
         key="spectrum_between_bands",
-        help=(
-            "When unchecked, only the wavelengths inside the selected instrument "
-            "bands are plotted; the band ranges stay highlighted either way."
-        ),
+        help=("When unchecked, only the wavelengths inside the selected instrument bands are plotted; the band ranges stay highlighted either way."),
     )
 
     spectrum_flux = flux
@@ -1022,9 +1026,13 @@ with tab_model:
         if hi_a < wl_min or lo_a > wl_max:
             continue
         fig.add_vrect(
-            x0=max(lo_a, wl_min), x1=min(hi_a, wl_max),
-            fillcolor=color, opacity=0.12, line_width=0,
-            annotation_text=bnd, annotation_position="top",
+            x0=max(lo_a, wl_min),
+            x1=min(hi_a, wl_max),
+            fillcolor=color,
+            opacity=0.12,
+            line_width=0,
+            annotation_text=bnd,
+            annotation_position="top",
             annotation=dict(font=dict(color=color, size=14)),
         )
 
@@ -1074,7 +1082,7 @@ with tab_model:
         legend=dict(orientation="h", y=-0.15),
     )
 
-    st.plotly_chart(fig, width='stretch', key="spectrum_chart")
+    st.plotly_chart(fig, width="stretch", key="spectrum_chart")
 
     # Parameter summary
     col1, col2, col3, col4, col5 = st.columns(5)
@@ -1093,14 +1101,12 @@ with tab_model:
     # Raw data table (expandable)
     with st.expander("View spectrum data table"):
         df_display = pd.DataFrame({"Wavelength (Å)": wavelength, flux_label: flux})
-        st.dataframe(df_display, width='stretch')
+        st.dataframe(df_display, width="stretch")
     if model_choice == CUSTOM_MODEL_CHOICE:
         _csv_stem = custom_base_file.name.rsplit(".", 1)[0] if custom_base_file else "model"
         _spectrum_csv_filename = f"Custom_{_csv_stem}_spectrum.csv"
     else:
-        _spectrum_csv_filename = (
-            f"{model_choice.replace(' ', '_')}_Teff{teff}_logg{logg}_Z{metallicity}_spectrum.csv"
-        )
+        _spectrum_csv_filename = f"{model_choice.replace(' ', '_')}_Teff{teff}_logg{logg}_Z{metallicity}_spectrum.csv"
     st.download_button(
         "Download spectrum CSV",
         pd.DataFrame({"wavelength_angstrom": wavelength, "flux": flux}).to_csv(index=False).encode("utf-8"),
@@ -1117,10 +1123,7 @@ with tab_telluric:
         "Apply PSG telluric model",
         key="use_telluric_tab",
         on_change=_sync_telluric_from_tab,
-        help=(
-            "Enable/disable the PSG telluric model. Synced with the "
-            "'Apply PSG telluric model' toggle in the ETC controls."
-        ),
+        help=("Enable/disable the PSG telluric model. Synced with the 'Apply PSG telluric model' toggle in the ETC controls."),
     )
     show_between_bands_telluric = st.checkbox(
         "Show wavelengths between bands",
@@ -1137,20 +1140,15 @@ with tab_telluric:
 etc_result = None
 etc_error = None
 try:
-    etc_result = compute_etc(
-        build_etc_config(include_between_bands=show_between_bands_telluric)
-    )
+    etc_result = compute_etc(build_etc_config(include_between_bands=show_between_bands_telluric))
 except Exception as exc:
     etc_error = str(exc)
 
 # Magnitudes drawn as curves in the per-wavelength plots (display-only down-sampling).
-etc_mags_to_plot = (
-    etc_result.magnitude_array[:: max(int(mag_skip), 1)] if etc_result is not None else None
-)
+etc_mags_to_plot = etc_result.magnitude_array[:: max(int(mag_skip), 1)] if etc_result is not None else None
 
-etc_title_suffix = (
-    f"{etc_instrument}  |  {model_choice}  |  {base_params_label}"
-)
+etc_title_suffix = f"{etc_instrument}  |  {model_choice}  |  {base_params_label}"
+
 
 # ---------------------------------------------------------------------------
 # CSV export helpers
@@ -1166,6 +1164,7 @@ def etc_quantity_dataframe(wl_grid_um, values, magnitude_array, mag_label, value
         data[f"{value_label}[{mag_label}={mag:.2f}]"] = values[i]
     return pd.DataFrame(data)
 
+
 def csv_download_button(df, filename, key, label="Download CSV"):
     """Render a download button that exports ``df`` as a CSV file."""
     st.download_button(
@@ -1175,6 +1174,7 @@ def csv_download_button(df, filename, key, label="Download CSV"):
         mime="text/csv",
         key=key,
     )
+
 
 with tab_signal:
     if etc_result is not None:
@@ -1186,26 +1186,35 @@ with tab_signal:
         )
         st.plotly_chart(
             build_etc_figure(
-                etc_result.wl_grid_um, etc_result.signal,
-                etc_result.magnitude_array, etc_mags_to_plot,
-                etc_result.band_info_dict, "Signal (e⁻)",
+                etc_result.wl_grid_um,
+                etc_result.signal,
+                etc_result.magnitude_array,
+                etc_mags_to_plot,
+                etc_result.band_info_dict,
+                "Signal (e⁻)",
                 f"Signal vs Wavelength  |  {etc_title_suffix}",
                 mag_label=f"{etc_result.anchor_band}-mag",
                 log_y=signal_log_y,
             ),
-            width='stretch',
+            width="stretch",
             key="signal_chart",
         )
         if not etc_result.telluric_applied:
             st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
         _mag_label = f"{etc_result.anchor_band}mag"
         signal_export_df = etc_quantity_dataframe(
-            etc_result.wl_grid_um, etc_result.signal,
-            etc_result.magnitude_array, _mag_label, "signal_e-",
+            etc_result.wl_grid_um,
+            etc_result.signal,
+            etc_result.magnitude_array,
+            _mag_label,
+            "signal_e-",
         )
         flux_export_df = etc_quantity_dataframe(
-            etc_result.wl_grid_um, etc_result.flux,
-            etc_result.magnitude_array, _mag_label, "flux_erg_s_cm2_Hz",
+            etc_result.wl_grid_um,
+            etc_result.flux,
+            etc_result.magnitude_array,
+            _mag_label,
+            "flux_erg_s_cm2_Hz",
         )
         csv_download_button(
             pd.concat([signal_export_df, flux_export_df.drop(columns="wavelength_um")], axis=1),
@@ -1246,43 +1255,47 @@ with tab_noise:
                 build_noise_components_figure(
                     etc_result.wl_grid_um,
                     etc_result.noise[mag_idx],
-                    {
-                        name: arr[mag_idx]
-                        for name, arr in etc_result.noise_components.items()
-                    },
+                    {name: arr[mag_idx] for name, arr in etc_result.noise_components.items()},
                     etc_result.band_info_dict,
                     f"Noise components @ {noise_mag_label} = {mag_array[mag_idx]:.2f}  |  {etc_title_suffix}",
                     log_y=noise_log_y,
                 ),
-                width='stretch',
+                width="stretch",
                 key="noise_components_chart",
             )
         else:
             st.plotly_chart(
                 build_etc_figure(
-                    etc_result.wl_grid_um, etc_result.noise,
-                    etc_result.magnitude_array, etc_mags_to_plot,
-                    etc_result.band_info_dict, "Noise (e⁻)",
+                    etc_result.wl_grid_um,
+                    etc_result.noise,
+                    etc_result.magnitude_array,
+                    etc_mags_to_plot,
+                    etc_result.band_info_dict,
+                    "Noise (e⁻)",
                     f"Noise vs Wavelength  |  {etc_title_suffix}",
                     mag_label=f"{etc_result.anchor_band}-mag",
                     log_y=noise_log_y,
                 ),
-                width='stretch',
+                width="stretch",
                 key="noise_chart",
             )
         _mag_label = f"{etc_result.anchor_band}mag"
         noise_export_df = etc_quantity_dataframe(
-            etc_result.wl_grid_um, etc_result.noise,
-            etc_result.magnitude_array, _mag_label, "total_noise_e-",
+            etc_result.wl_grid_um,
+            etc_result.noise,
+            etc_result.magnitude_array,
+            _mag_label,
+            "total_noise_e-",
         )
         for _name, _arr in etc_result.noise_components.items():
             _comp_df = etc_quantity_dataframe(
-                etc_result.wl_grid_um, _arr, etc_result.magnitude_array,
-                _mag_label, f"{_name.lower().replace(' ', '_')}_noise_e-",
+                etc_result.wl_grid_um,
+                _arr,
+                etc_result.magnitude_array,
+                _mag_label,
+                f"{_name.lower().replace(' ', '_')}_noise_e-",
             )
-            noise_export_df = pd.concat(
-                [noise_export_df, _comp_df.drop(columns="wavelength_um")], axis=1
-            )
+            noise_export_df = pd.concat([noise_export_df, _comp_df.drop(columns="wavelength_um")], axis=1)
         csv_download_button(
             noise_export_df,
             f"{etc_instrument}_noise_vs_wavelength.csv",
@@ -1302,20 +1315,26 @@ with tab_snr:
         )
         st.plotly_chart(
             build_etc_figure(
-                etc_result.wl_grid_um, etc_result.snr,
-                etc_result.magnitude_array, etc_mags_to_plot,
-                etc_result.band_info_dict, "SNR",
+                etc_result.wl_grid_um,
+                etc_result.snr,
+                etc_result.magnitude_array,
+                etc_mags_to_plot,
+                etc_result.band_info_dict,
+                "SNR",
                 f"SNR vs Wavelength  |  {etc_title_suffix}",
                 mag_label=f"{etc_result.anchor_band}-mag",
                 log_y=snr_log_y,
             ),
-            width='stretch',
+            width="stretch",
             key="snr_chart",
         )
         csv_download_button(
             etc_quantity_dataframe(
-                etc_result.wl_grid_um, etc_result.snr,
-                etc_result.magnitude_array, f"{etc_result.anchor_band}mag", "snr",
+                etc_result.wl_grid_um,
+                etc_result.snr,
+                etc_result.magnitude_array,
+                f"{etc_result.anchor_band}mag",
+                "snr",
             ),
             f"{etc_instrument}_snr_vs_wavelength.csv",
             "snr_csv",
@@ -1334,18 +1353,17 @@ with tab_snr_mag:
         )
         st.plotly_chart(
             build_snr_vs_mag_figure(
-                etc_result.magnitude_array, etc_result.snr_per_band,
+                etc_result.magnitude_array,
+                etc_result.snr_per_band,
                 etc_result.band_info_dict,
                 f"SNR vs Magnitude  |  {etc_title_suffix}",
                 mag_label=f"{etc_result.anchor_band}-mag",
                 log_y=snr_mag_log_y,
             ),
-            width='stretch',
+            width="stretch",
             key="snr_mag_chart",
         )
-        st.caption(
-            "Per-band SNR is the median of the per-wavelength SNR within each band's range."
-        )
+        st.caption("Per-band SNR is the median of the per-wavelength SNR within each band's range.")
         csv_download_button(
             pd.DataFrame(
                 {
@@ -1377,7 +1395,7 @@ with tab_telluric:
                     f"PSG Telluric Transmittance  |  {etc_instrument}",
                     log_y=telluric_log_y,
                 ),
-                width='stretch',
+                width="stretch",
                 key="telluric_chart",
             )
             st.caption(
@@ -1422,13 +1440,13 @@ with tab_slit:
                     f"Slit Throughput ({slit_mode_label} mode)  |  {etc_instrument}",
                     log_y=slit_log_y,
                 ),
-                width='stretch',
+                width="stretch",
                 key="slit_chart",
             )
             if slit_info:
                 if slit_mode_label == "diffraction":
                     st.caption(
-                        f"Slit width {float(slit_info['slit_width_arcsec'])*1e3:.0f} mas, "
+                        f"Slit width {float(slit_info['slit_width_arcsec']) * 1e3:.0f} mas, "
                         f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
                         f"AO wavefront error σ = {slit_wavefront_error:.0f} nm. "
                         "Transmission = 1 - exp(-(θ_slit/θ_diff)²), multiplied by the "
@@ -1436,9 +1454,9 @@ with tab_slit:
                     )
                 else:
                     st.caption(
-                        f"Slit width {float(slit_info['slit_width_arcsec']):.2f}\", "
+                        f'Slit width {float(slit_info["slit_width_arcsec"]):.2f}", '
                         f"telescope diameter {float(slit_info['telescope_diameter_m']):.1f} m, "
-                        f"seeing {slit_seeing_ref:.2f}\" at {slit_seeing_ref_wl:.2f} µm (scaled as λ^-0.2). "
+                        f'seeing {slit_seeing_ref:.2f}" at {slit_seeing_ref_wl:.2f} µm (scaled as λ^-0.2). '
                         "Transmission = 1 - exp(-(θ_slit/θ_tot)²) with "
                         "θ_tot = √(θ_seeing² + θ_diff²)."
                     )
@@ -1471,7 +1489,7 @@ with tab_slit:
 
 with tab_readme:
     st.markdown(
-    """
+        """
     ## Readme
     This ETC (Exposure Time Calculator) allows you to simulate the expected signal, noise, and SNR for a given astronomical observation setup.
     - **SNR Tab:** Displays the signal-to-noise ratio across the wavelength range.

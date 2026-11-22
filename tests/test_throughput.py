@@ -1,4 +1,5 @@
 """Throughput-sheet handling (GMTNIRS_ETC.throughput)."""
+
 import numpy as np
 import pandas as pd
 import pytest

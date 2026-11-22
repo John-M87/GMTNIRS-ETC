@@ -1,4 +1,5 @@
 """Signal and noise formulas in GMTNIRS_ETC.utils."""
+
 import astropy.units as u
 import numpy as np
 import pytest
@@ -19,8 +20,11 @@ from GMTNIRS_ETC.utils import (
 def test_signal_formula():
     # S = throughput * f_nu * A * t / (h * R)
     signal = calculate_signal(
-        band_total=0.5, flux=1e-26, telescope_area=1e6 * u.cm**2,
-        integration_time=100 * u.s, resolving_power=1000,
+        band_total=0.5,
+        flux=1e-26,
+        telescope_area=1e6 * u.cm**2,
+        integration_time=100 * u.s,
+        resolving_power=1000,
     )
     expected = 0.5 * 1e-26 * 1e6 * 100 / (PLANK_CONST.value * 1000)
     assert signal.value == pytest.approx(expected)
@@ -43,9 +47,14 @@ def test_blackbody_matches_astropy():
 
 def test_background_is_dimensionless_and_linear_in_time():
     kwargs = dict(
-        wavelength=np.array([2.2, 4.8]) * 1e4 * u.angstrom, telescope_temp=275 * u.K,
-        band_total=0.1, num_pix=15, emissivity=0.3, resolving_power=65000,
-        etendue=4.15e-8 * u.sr * u.cm**2, telescope_area=3.68e6 * u.cm**2,
+        wavelength=np.array([2.2, 4.8]) * 1e4 * u.angstrom,
+        telescope_temp=275 * u.K,
+        band_total=0.1,
+        num_pix=15,
+        emissivity=0.3,
+        resolving_power=65000,
+        etendue=4.15e-8 * u.sr * u.cm**2,
+        telescope_area=3.68e6 * u.cm**2,
     )
     bg_1h = calculate_background_noise(integration_time=3600 * u.s, **kwargs)
     bg_2h = calculate_background_noise(integration_time=7200 * u.s, **kwargs)

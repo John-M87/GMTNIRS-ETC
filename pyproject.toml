@@ -43,6 +43,10 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "NPY"]
 
+[tool.ruff.format]
+# Notebooks are linted but not reformatted (keeps notebook diffs small).
+exclude = ["*.ipynb"]
+
 [tool.ruff.lint.isort]
 # Keep `from x import a, b as c` in one statement instead of splitting aliases out.
 combine-as-imports = true

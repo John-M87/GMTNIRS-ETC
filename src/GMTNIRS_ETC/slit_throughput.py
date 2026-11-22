@@ -15,9 +15,11 @@ The transmitted fraction through a slit of full width ``theta_slit`` is
 
 so that a slit much wider than the image transmits ~everything and a narrow slit transmits ~nothing.
 """
+
 import numpy as np
 
 RAD_TO_ARCSEC = 206264.806
+
 
 def calculate_seeing(wl_um, seeing_ref_arcsec, ref_wl_um=0.5):
     """Seeing FWHM (arcsec) at ``wl_um``, scaled from a reference wavelength.
@@ -27,16 +29,19 @@ def calculate_seeing(wl_um, seeing_ref_arcsec, ref_wl_um=0.5):
     wl_um = np.asarray(wl_um, dtype=float)
     return seeing_ref_arcsec * (wl_um / ref_wl_um) ** -0.2
 
+
 def calculate_diffraction_limit(wl_um, telescope_diameter_m):
     """Diffraction limit theta ~ lambda / D in arcsec at ``wl_um`` (microns)."""
     wl_um = np.asarray(wl_um, dtype=float)
     return (wl_um * 1e-6 / telescope_diameter_m) * RAD_TO_ARCSEC
+
 
 def calculate_strehl(wl_um, wavefront_error_nm):
     """Strehl ratio from the Marechal approximation, S = exp(-(2 pi sigma / lambda)^2)."""
     wl_um = np.asarray(wl_um, dtype=float)
     sigma_um = wavefront_error_nm * 1e-3
     return np.exp(-((2.0 * np.pi * sigma_um / wl_um) ** 2))
+
 
 def calculate_slit_throughput(
     wl_um,
@@ -102,13 +107,17 @@ def calculate_slit_throughput(
         "strehl": strehl,
     }
 
+
 if __name__ == "__main__":
     # GMTNIRS (AO-fed, GMT 25.4 m, 60 mas slit, sigma = 185 nm): the mentor's
     # numbers are ~30% throughput at 1.08 um and ~80% at 5.4 um.
     wl = np.array([1.08, 5.4])
     result = calculate_slit_throughput(
-        wl, slit_width_arcsec=0.060, telescope_diameter_m=25.4,
-        mode="diffraction", wavefront_error_nm=185.0,
+        wl,
+        slit_width_arcsec=0.060,
+        telescope_diameter_m=25.4,
+        mode="diffraction",
+        wavefront_error_nm=185.0,
     )
     print("GMTNIRS  wl (um):", wl)
     print("  diffraction limit (mas):", result["theta_diff_arcsec"] * 1e3)
@@ -121,8 +130,12 @@ if __name__ == "__main__":
     # MagNIFIES (natural seeing, Magellan 6.5 m, 0.35" slit, 0.7" seeing @ 0.5 um).
     wl = np.linspace(1.075, 5.4, 5)
     result = calculate_slit_throughput(
-        wl, slit_width_arcsec=0.35, telescope_diameter_m=6.5,
-        mode="seeing", seeing_ref_arcsec=0.7, seeing_ref_wl_um=0.5,
+        wl,
+        slit_width_arcsec=0.35,
+        telescope_diameter_m=6.5,
+        mode="seeing",
+        seeing_ref_arcsec=0.7,
+        seeing_ref_wl_um=0.5,
     )
     print("MagNIFIES  wl (um):", wl)
     print("  seeing (arcsec):", result["theta_seeing_arcsec"])

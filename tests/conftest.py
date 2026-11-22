@@ -3,6 +3,7 @@
 The tests use a flat synthetic spectrum so they run offline (no model-grid
 downloads and no PSG container).
 """
+
 import astropy.units as u
 import numpy as np
 import pytest
