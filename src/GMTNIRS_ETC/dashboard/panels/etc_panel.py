@@ -41,8 +41,6 @@ class EtcPanel:
 
     instrument_name: str
     instrument_config: dict
-    # The ETC configuration. Its telluric.include_between_bands is always False: that
-    # flag comes from the Telluric tab and is set by the caller.
     config: EtcConfig
     mag_skip: int  # display-only down-sampling of the plotted magnitudes
     slit_info: dict | None
@@ -53,8 +51,8 @@ class EtcPanel:
         return self.instrument_config.get("bands_info", {})
 
 
-def render_etc_panel(etc_header: DeltaGenerator, expanders: EtcExpanders) -> EtcPanel:
-    """Render the ETC panel: the instrument / bands / reference-band row in ``etc_header``, then the expanders.
+def render_etc_panel(etc_header: DeltaGenerator, reference_band_box: DeltaGenerator, expanders: EtcExpanders) -> EtcPanel:
+    """Render the ETC panel: instrument and bands in ``etc_header``, the reference band in ``reference_band_box``, then the expanders.
 
     Stops the script run (after an error message) if the instrument
     configuration cannot be loaded.
@@ -63,8 +61,7 @@ def render_etc_panel(etc_header: DeltaGenerator, expanders: EtcExpanders) -> Etc
     if not instruments:
         instruments = ["GMTNIRS"]
 
-    header_cols = etc_header.columns(3)
-    instrument = header_cols[0].selectbox(
+    instrument = etc_header.selectbox(
         "Instrument",
         options=instruments,
         index=instruments.index("GMTNIRS") if "GMTNIRS" in instruments else 0,
@@ -81,7 +78,7 @@ def render_etc_panel(etc_header: DeltaGenerator, expanders: EtcExpanders) -> Etc
     defaults = EtcConfig(instrument_config=instrument_config)
     available_bands = list(instrument_config.get("bands_info", {}).keys())
 
-    bands = header_cols[1].multiselect(
+    bands = etc_header.multiselect(
         "Bands",
         options=available_bands,
         default=available_bands,
@@ -89,7 +86,7 @@ def render_etc_panel(etc_header: DeltaGenerator, expanders: EtcExpanders) -> Etc
     )
     # The user supplies a magnitude in a single reference band; the whole spectrum is
     # scaled to that band and the other bands follow from the model SED.
-    anchor_band = header_cols[2].selectbox(
+    anchor_band = reference_band_box.selectbox(
         "Magnitude reference band",
         options=available_bands,
         index=available_bands.index("K") if "K" in available_bands else 0,
@@ -236,7 +233,7 @@ def _sync_telluric_from_controls():
 
 
 def _render_telluric(box, defaults):
-    """PSG telluric expander; returns the TelluricConfig (include_between_bands=False)."""
+    """PSG telluric expander; returns the TelluricConfig."""
     if TELLURIC_ENABLED_KEY not in st.session_state:
         st.session_state[TELLURIC_ENABLED_KEY] = False
     st.session_state["use_telluric_controls"] = st.session_state[TELLURIC_ENABLED_KEY]
@@ -245,6 +242,16 @@ def _render_telluric(box, defaults):
         key="use_telluric_controls",
         on_change=_sync_telluric_from_controls,
         help="Query the Planetary Spectrum Generator for atmospheric transmittance (requires network access; may be slow).",
+    )
+    include_between_bands = box.checkbox(
+        "Show wavelengths between bands",
+        value=False,
+        key="telluric_between_bands",
+        help=(
+            "When checked, the PSG telluric model is also queried for the "
+            "wavelengths between the selected bands (extra PSG queries). The "
+            "band ranges stay highlighted either way."
+        ),
     )
     box.caption("Atmospheric model parameters sent to the Planetary Spectrum Generator when 'Apply PSG telluric model' is enabled.")
     observatory_altitude = box.number_input(
@@ -300,7 +307,7 @@ def _render_telluric(box, defaults):
     )
     return TelluricConfig(
         enabled=bool(use_telluric),
-        include_between_bands=False,
+        include_between_bands=bool(include_between_bands),
         observatory_altitude_km=float(observatory_altitude),
         zenith_angle_deg=float(zenith_angle),
         water_scale=float(water_scale),

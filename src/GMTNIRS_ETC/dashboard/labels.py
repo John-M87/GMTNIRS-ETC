@@ -33,7 +33,7 @@ CUSTOM_CSV_HELP = (
 # Page-level messages (shown between the control panels and the tabs)
 # ---------------------------------------------------------------------------
 MSG_WL_RANGE_INVALID = "Min wavelength must be less than Max wavelength."
-MSG_UPLOAD_BASE_CSV = "Upload a custom model CSV in the Spectral Model panel to continue."
+MSG_UPLOAD_BASE_CSV = "Upload a custom model CSV under Target in the sidebar to continue."
 MSG_LOAD_FAILED = "Could not load spectrum: {exc}"
 MSG_EMPTY_SPECTRUM = (
     "The model returned an empty spectrum for the selected wavelength range ({wl_lo}-{wl_hi} \u00c5). "
@@ -56,11 +56,9 @@ MSG_COMPONENTS_WITHOUT_CSV = "Ignoring component(s) without an uploaded CSV: {id
 # ---------------------------------------------------------------------------
 MSG_ETC_FAILED = "Could not compute ETC quantities: {exc}"
 MSG_ETC_UNEXPECTED = "Unexpected error while computing ETC quantities (details below)."
-MSG_TELLURIC_MISSING = (
-    "Enable 'Apply PSG telluric model' in the ETC controls to query and display the telluric transmittance (requires a running PSG container)."
-)
+MSG_TELLURIC_MISSING = "Enable 'Apply PSG telluric model' (sidebar, under Conditions) to query and display the telluric transmittance (requires a running PSG container)."
 MSG_SLIT_MISSING = (
     "Wavelength-dependent slit throughput is disabled (or this instrument "
     "has no 'slit_info' config); the static 'Slit' row from the throughput "
-    "sheet is being used. Enable it in the 'Slit throughput' ETC expander."
+    "sheet is being used. Enable it in 'Slit throughput' under Conditions in the sidebar."
 )

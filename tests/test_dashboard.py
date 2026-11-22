@@ -23,7 +23,7 @@ TIMEOUT = 120
 
 ETC_TAB_COUNT = 6  # SNR, SNR vs Mag, Signal, Noise, Telluric, Slit Throughput
 NO_BANDS_ERROR = "Could not compute ETC quantities: Select at least one band for the ETC calculation."
-CUSTOM_BASE_INFO = "Upload a custom model CSV in the Spectral Model panel to continue."
+CUSTOM_BASE_INFO = "Upload a custom model CSV under Target in the sidebar to continue."
 
 
 def _fake_model(*_args, **_kwargs):
@@ -156,10 +156,25 @@ def test_display_toggles():
 
 def test_custom_csv_base():
     at = run_app()
-    at.selectbox[0].set_value("Custom (CSV upload)").run()
+    base_model = next(sb for sb in at.sidebar.selectbox if sb.label == "Model grid")
+    base_model.set_value("Custom (CSV upload)").run()
     assert not at.exception
     assert len(at.get("plotly_chart")) == 0
     assert [i.value for i in at.info] == [CUSTOM_BASE_INFO]
+
+
+def test_calculation_inputs_are_in_the_sidebar():
+    at = run_app()
+    assert_no_errors(at)
+    sidebar_selectboxes = {sb.label for sb in at.sidebar.selectbox}
+    assert {"Model grid", "Instrument", "Magnitude reference band"} <= sidebar_selectboxes
+    assert at.sidebar.checkbox(key="use_telluric_controls")
+    assert at.sidebar.checkbox(key="telluric_between_bands")
+    assert "Bands" in {ms.label for ms in at.sidebar.multiselect}
+    # The main area holds only the tabs' display toggles (plus the synced telluric checkbox).
+    assert not at.main.selectbox
+    assert not at.main.multiselect
+    assert not at.main.number_input
 
 
 def test_component_session_state_keys():

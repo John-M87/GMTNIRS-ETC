@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import astropy.units as u
 import streamlit as st
@@ -74,12 +74,14 @@ class Tabs:
 class PageLayout:
     """Every page-level container, created by build_page_layout in visual order."""
 
-    model_header: DeltaGenerator  # slot in the left box: base-model picker + wavelength row
-    postproc_box: DeltaGenerator  # "Post-Processing" expander in the left box
-    components_box: DeltaGenerator  # "Additional model components" expander in the left box
-    etc_header: DeltaGenerator  # slot in the right box: instrument / bands / reference band
-    etc_expanders: EtcExpanders  # magnitude range, telescope & detector, exposure, wavelength grid, PSG telluric, slit throughput
-    messages: DeltaGenerator  # page-level errors, warnings and infos, between the control boxes and the tabs
+    model_header: DeltaGenerator  # sidebar "Target": base-model picker
+    reference_band: DeltaGenerator  # sidebar "Target": magnitude reference band
+    postproc_box: DeltaGenerator  # sidebar "Target": "Post-Processing" expander
+    components_box: DeltaGenerator  # sidebar "Target": "Additional model components" expander
+    etc_header: DeltaGenerator  # sidebar "Instrument": instrument / bands
+    etc_expanders: EtcExpanders  # magnitude range, exposure, PSG telluric, slit throughput, telescope & detector, wavelength grid
+    model_display_box: DeltaGenerator  # sidebar "Advanced": model wavelength range + normalise
+    messages: DeltaGenerator  # page-level errors, warnings and infos, above the tabs
     # Creates the tabs in their reserved slot and returns them. Called only once the
     # page is known to render (after the early st.stop() checks), so a stopped page shows no empty tabs.
     open_tabs: Callable[[], Tabs]
@@ -92,26 +94,34 @@ def build_page_layout() -> PageLayout:
     order they are filled, so this function fixes the page structure and the
     panels and tabs fill the containers afterwards. Rearranging the page is an
     edit to this function only.
+
+    Every input that changes the calculation lives in the sidebar, in the order
+    a user answers the questions (target, instrument, observation, conditions,
+    then rarely changed settings); the main area holds the messages and tabs.
     """
-    controls_left, controls_right = st.columns(2)
+    sidebar = st.sidebar
 
-    model_box = controls_left.container(border=True)
-    model_box.subheader("Spectral Model")
-    model_header = model_box.container()
-    postproc_box = model_box.expander("Post-Processing")
-    components_box = model_box.expander("Additional model components")
+    sidebar.subheader("1. Target")
+    model_header = sidebar.container()
+    reference_band = sidebar.container()
+    magnitude = sidebar.expander("Magnitude range", expanded=True)
+    postproc_box = sidebar.expander("Post-Processing")
+    components_box = sidebar.expander("Additional model components")
 
-    etc_box = controls_right.container(border=True)
-    etc_box.subheader("ETC (Signal / Noise / SNR)")
-    etc_header = etc_box.container()
-    expander_row_1 = etc_box.columns(2)
-    magnitude = expander_row_1[0].expander("Magnitude range")
-    telescope = expander_row_1[1].expander("Telescope & detector")
-    expander_row_2 = etc_box.columns(2)
-    exposure = expander_row_2[0].expander("Exposure")
-    wavelength_grid = expander_row_2[1].expander("Wavelength grid")
-    telluric = etc_box.expander("PSG telluric parameters")
-    slit = etc_box.expander("Slit throughput")
+    sidebar.subheader("2. Instrument")
+    etc_header = sidebar.container()
+
+    sidebar.subheader("3. Observation")
+    exposure = sidebar.expander("Exposure", expanded=True)
+
+    sidebar.subheader("4. Conditions")
+    telluric = sidebar.expander("PSG telluric parameters")
+    slit = sidebar.expander("Slit throughput")
+
+    sidebar.subheader("5. Advanced")
+    telescope = sidebar.expander("Telescope & detector")
+    wavelength_grid = sidebar.expander("Wavelength grid")
+    model_display_box = sidebar.expander("Model display range")
 
     messages = st.container()
     tabs_slot = st.container()
@@ -131,6 +141,7 @@ def build_page_layout() -> PageLayout:
 
     return PageLayout(
         model_header=model_header,
+        reference_band=reference_band,
         postproc_box=postproc_box,
         components_box=components_box,
         etc_header=etc_header,
@@ -142,6 +153,7 @@ def build_page_layout() -> PageLayout:
             telluric=telluric,
             slit=slit,
         ),
+        model_display_box=model_display_box,
         messages=messages,
         open_tabs=open_tabs,
     )
@@ -274,17 +286,23 @@ def main():
     layout = build_page_layout()
 
     # The ETC panel renders first: the model panel's components use its reference band.
-    etc = render_etc_panel(layout.etc_header, layout.etc_expanders)
-    model = render_model_panel(layout.model_header, layout.postproc_box, layout.components_box, anchor_band=etc.config.anchor_band)
+    # (Rendering order does not affect placement: the containers already exist.)
+    etc = render_etc_panel(layout.etc_header, layout.reference_band, layout.etc_expanders)
+    model = render_model_panel(
+        layout.model_header,
+        layout.postproc_box,
+        layout.components_box,
+        layout.model_display_box,
+        anchor_band=etc.config.anchor_band,
+    )
     spectrum = prepare_model_spectrum(layout.messages, model, etc)
 
     tabs = layout.open_tabs()
     render_model_tab(tabs.model, spectrum, model)
 
-    # The Telluric tab's controls change the ETC computation, so they are drawn before it runs.
-    include_between_bands = render_telluric_controls(tabs.telluric)
-    config = replace(etc.config, telluric=replace(etc.config.telluric, include_between_bands=include_between_bands))
-    result, error = run_etc_safely(config, model)
+    # The Telluric tab's checkbox changes the ETC computation, so it is drawn before the ETC runs.
+    render_telluric_controls(tabs.telluric)
+    result, error = run_etc_safely(etc.config, model)
 
     ctx = DashboardContext(
         instrument_name=etc.instrument_name,

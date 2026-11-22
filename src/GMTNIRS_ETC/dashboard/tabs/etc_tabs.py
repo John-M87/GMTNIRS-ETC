@@ -63,7 +63,7 @@ def _signal_body(result, ctx):
     log_y = log_scale_toggle("signal", "signal")
     show_chart(per_wavelength_figure(result, ctx, result.signal, f"Signal ({_ELECTRONS})", "Signal", log_y), "signal_chart")
     if not result.telluric_applied:
-        st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
+        st.caption("Telluric model not applied (enable it under Conditions in the sidebar).")
     csv_download_button(
         lambda: signal_flux_dataframe(result),
         f"{ctx.instrument_name}_signal_flux_vs_wavelength.csv",
@@ -171,31 +171,19 @@ def _sync_telluric_from_tab():
 
 
 def render_telluric_controls(tab):
-    """Draw the Telluric tab's two controls; return whether to query between the bands.
+    """Draw the Telluric tab's "Apply PSG telluric model" checkbox.
 
-    These change the ETC computation, so they are drawn before the ETC runs
-    (the tab's chart is drawn afterwards by :func:`render_telluric_tab`). The
-    "Apply PSG telluric model" checkbox is synced with the one in the PSG
-    expander through session state.
+    It changes the ETC computation, so it is drawn before the ETC runs (the
+    tab's chart is drawn afterwards by :func:`render_telluric_tab`). It is
+    synced with the checkbox in the sidebar's PSG expander through session state.
     """
     st.session_state["use_telluric_tab"] = st.session_state[TELLURIC_ENABLED_KEY]
     tab.checkbox(
         "Apply PSG telluric model",
         key="use_telluric_tab",
         on_change=_sync_telluric_from_tab,
-        help=("Enable/disable the PSG telluric model. Synced with the 'Apply PSG telluric model' toggle in the ETC controls."),
+        help=("Enable/disable the PSG telluric model. Synced with the 'Apply PSG telluric model' checkbox in the sidebar."),
     )
-    show_between_bands = tab.checkbox(
-        "Show wavelengths between bands",
-        value=False,
-        key="telluric_between_bands",
-        help=(
-            "When checked, the PSG telluric model is also queried for the "
-            "wavelengths between the selected bands (extra PSG queries). The "
-            "band ranges stay highlighted either way."
-        ),
-    )
-    return bool(show_between_bands)
 
 
 def render_telluric_tab(tab, result, error, ctx):
@@ -216,8 +204,8 @@ def _telluric_body(result, ctx):
     )
     st.caption(
         "Total atmospheric transmittance from the Planetary Spectrum Generator. "
-        "Enable 'Show wavelengths between bands' above to also query the gaps "
-        "between bands."
+        "Enable 'Show wavelengths between bands' in the sidebar's PSG telluric "
+        "parameters to also query the gaps between bands."
     )
     csv_download_button(
         lambda: telluric_dataframe(result),

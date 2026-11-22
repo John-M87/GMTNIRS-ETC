@@ -47,18 +47,19 @@ def render_model_panel(
     model_header: DeltaGenerator,
     postproc_box: DeltaGenerator,
     components_box: DeltaGenerator,
+    display_box: DeltaGenerator,
     *,
     anchor_band: str,
 ) -> ModelPanel:
-    """Render the Spectral Model panel into its three containers.
+    """Render the Spectral Model panel into its four containers.
 
-    ``model_header`` gets the base-model picker and the wavelength / normalise
-    row, ``postproc_box`` the base model's post-processing inputs and
-    ``components_box`` the additional components. ``anchor_band`` is the ETC
-    magnitude reference band, used in the components' labels.
+    ``model_header`` gets the base-model picker, ``postproc_box`` the base
+    model's post-processing inputs, ``components_box`` the additional components
+    and ``display_box`` the Model tab's wavelength range and normalise checkbox.
+    ``anchor_band`` is the ETC magnitude reference band, used in the components' labels.
     """
     base_selection = render_model_selector(model_header, keys=_BASE_KEYS, grid_defaults=BASE_GRID_DEFAULTS, default_model="PHOENIX")
-    wl_lo, wl_hi, normalize = _render_wavelength_row(model_header)
+    wl_lo, wl_hi, normalize = _render_wavelength_row(display_box)
 
     base_post = render_post_processing([postproc_box] * 4, keys=_BASE_KEYS)
     norm_scalar = postproc_box.number_input(
@@ -83,8 +84,8 @@ def render_model_panel(
 
 
 def _render_wavelength_row(container):
-    """Min / max wavelength (Angstrom) and the normalise checkbox, in one row."""
-    wl_cols = container.columns([2, 2, 1])
+    """Min / max wavelength (Angstrom) in one row, with the normalise checkbox below."""
+    wl_cols = container.columns(2)
     wl_lo = wl_cols[0].number_input(
         "Min wavelength (Angstrom)",
         value=DEFAULT_WL_LO_ANGSTROM,
@@ -101,7 +102,7 @@ def _render_wavelength_row(container):
         step=0.1,
         format="%.2f",
     )
-    normalize = wl_cols[2].checkbox("Normalize spectrum", value=False)
+    normalize = container.checkbox("Normalize spectrum", value=False)
     return wl_lo, wl_hi, normalize
 
 
@@ -118,27 +119,23 @@ def render_model_selector(container, *, keys, grid_defaults, default_model, comp
 
     ``keys(name)`` returns the session-state key for each widget ("model", "csv",
     "wl_unit", "teff", "logg", "z"), or None for an automatic one. When ``download``
-    is None the "Download from FTP" checkbox is shown beside the grid choice;
+    is None the "Download from FTP" checkbox is shown below the grid choice;
     otherwise the given value is used. Returns a :class:`ModelSpec` without
     post-processing (see :func:`render_post_processing`).
     """
+    # Inputs are stacked rather than placed in columns: columns are too narrow in the sidebar.
     labels = COMPACT_PICKER_LABELS if compact else FULL_PICKER_LABELS
-    if download is None:
-        model_col, download_col = container.columns([3, 1])
-    else:
-        model_col = container
     label, help_ = labels["model"]
-    model = model_col.selectbox(label, options=MODEL_CHOICES, index=MODEL_CHOICES.index(default_model), key=keys("model"), help=help_)
+    model = container.selectbox(label, options=MODEL_CHOICES, index=MODEL_CHOICES.index(default_model), key=keys("model"), help=help_)
     if download is None:
         if model == CUSTOM_MODEL_CHOICE:
             download = False
         else:
-            download = download_col.checkbox("Download from FTP", value=True, help="Fetch models from the server instead of a local path.")
+            download = container.checkbox("Download from FTP", value=True, help="Fetch models from the server instead of a local path.")
 
     if model == CUSTOM_MODEL_CHOICE:
-        csv_col, unit_col = container.columns([3, 1])
-        csv_file = csv_col.file_uploader("Custom model CSV", type=["csv", "txt"], key=keys("csv"), help=CUSTOM_CSV_HELP)
-        wl_unit = unit_col.selectbox(
+        csv_file = container.file_uploader("Custom model CSV", type=["csv", "txt"], key=keys("csv"), help=CUSTOM_CSV_HELP)
+        wl_unit = container.selectbox(
             "Wavelength unit",
             options=list(CUSTOM_CSV_WL_UNIT_OPTIONS),
             index=0,
@@ -156,11 +153,9 @@ def render_model_selector(container, *, keys, grid_defaults, default_model, comp
     grid = MODEL_GRIDS[model]
     defaults = grid_defaults[model]
     values = []
-    for col, name, points, default in zip(
-        container.columns(3), ("teff", "logg", "z"), (grid.teff_points, grid.logg_points, grid.metallicity_points), defaults, strict=True
-    ):
+    for name, points, default in zip(("teff", "logg", "z"), (grid.teff_points, grid.logg_points, grid.metallicity_points), defaults, strict=True):
         label, help_ = labels[name]
-        values.append(col.selectbox(label, options=list(points), index=_closest_index(points, default), key=keys(name), help=help_))
+        values.append(container.selectbox(label, options=list(points), index=_closest_index(points, default), key=keys(name), help=help_))
     teff, logg, metallicity = values
     return ModelSpec(model=model, teff=int(teff), logg=float(logg), metallicity=float(metallicity), download=download)
 
@@ -169,7 +164,7 @@ def render_post_processing(containers, *, keys, compact=False):
     """Render the v sin i, u1, u2 and RV inputs, one per container; return them as floats.
 
     The base model passes the same expander four times (stacked inputs); each
-    additional component passes four columns.
+    additional component passes a 2x2 grid of columns.
     """
     labels = COMPACT_PICKER_LABELS if compact else FULL_PICKER_LABELS
     limits = {"vsini": (0.0, 200.0, 1.0), "u1": (0.0, 1.0, 0.05), "u2": (0.0, 1.0, 0.05), "rv": (-500.0, 500.0, 1.0)}
@@ -234,7 +229,8 @@ def _render_components(box, *, anchor_band, download):
             key=f"comp_contrast_{comp_id}",
             help="Magnitude difference relative to the base component in the magnitude reference band; positive = fainter.",
         )
-        post = render_post_processing(box.columns(4), keys=comp_keys, compact=True)
+        # Two rows of two columns (vsini, u1 / u2, RV): four columns are too narrow in the sidebar.
+        post = render_post_processing([*box.columns(2), *box.columns(2)], keys=comp_keys, compact=True)
         components.append(Component(comp_id, replace(selection, **post), float(contrast)))
 
     missing_csv_ids = [comp.id for comp in components if comp.spec.is_custom and comp.spec.csv_bytes is None]
