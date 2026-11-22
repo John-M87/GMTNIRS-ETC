@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import astropy.units as u
 import numpy as np
 import pandas as pd
@@ -723,18 +725,6 @@ def load_custom_spectrum(csv_bytes, wl_unit, wl_lo_angstrom, wl_hi_angstrom):
     return PrecomputedSpectrum(spectral_axis=full_spec.wavelength[mask], flux=full_spec.flux[mask])
 
 
-def get_base_spectrum(wl_lo_angstrom, wl_hi_angstrom):
-    """Load the base model (grid or custom CSV) over the given Angstrom range."""
-    if model_choice == CUSTOM_MODEL_CHOICE:
-        return load_custom_spectrum(
-            custom_base_file.getvalue(),
-            custom_base_wl_unit,
-            float(wl_lo_angstrom),
-            float(wl_hi_angstrom),
-        )
-    return load_spectrum(model_choice, teff, logg, metallicity, wl_lo_angstrom, wl_hi_angstrom, download)
-
-
 def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
     """Warn when a custom CSV does not cover the magnitude reference band.
 
@@ -777,39 +767,56 @@ def apply_component_post_processing(spectrum, vsini_val, u1_val, u2_val, rv_val)
     return processed_spec
 
 
-def apply_post_processing(spectrum):
-    """Apply the shared post-processing chain (rotational broadening + RV shift).
+@dataclass(frozen=True)
+class ModelSpec:
+    """Hashable description of one model component (grid model or custom CSV).
 
-    The same processing is used for the spectrum shown in the Spectrum tab and
-    for the spectrum fed into the ETC pipeline, so the two stay consistent.
+    Used as the cache key for the cached spectrum, composite and ETC functions,
+    so they recompute only when a model input actually changes.
     """
-    return apply_component_post_processing(spectrum, vsini, u1, u2, rv)
+
+    model: str
+    teff: int | None = None
+    logg: float | None = None
+    metallicity: float | None = None
+    csv_bytes: bytes | None = None
+    csv_wl_unit: str = "Angstrom"
+    download: bool = True
+    vsini: float = 0.0
+    u1: float = 0.0
+    u2: float = 0.0
+    rv: float = 0.0
 
 
-def load_processed_components(wl_lo_angstrom, wl_hi_angstrom):
-    """Load and post-process each additional component over the given range."""
-    comp_spectra = []
-    for comp in extra_components:
-        if comp["model"] == CUSTOM_MODEL_CHOICE:
-            cspec = load_custom_spectrum(
-                comp["csv_bytes"],
-                comp["csv_wl_unit"],
-                float(wl_lo_angstrom),
-                float(wl_hi_angstrom),
-            )
-        else:
-            cspec = load_spectrum(
-                comp["model"],
-                comp["teff"],
-                comp["logg"],
-                comp["metallicity"],
-                wl_lo_angstrom,
-                wl_hi_angstrom,
-                download,
-            )
-        cspec = apply_component_post_processing(cspec, comp["vsini"], comp["u1"], comp["u2"], comp["rv"])
-        comp_spectra.append(cspec)
-    return comp_spectra
+def load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
+    """Load a component's model (grid or custom CSV) over the given Angstrom range."""
+    if spec.model == CUSTOM_MODEL_CHOICE:
+        return load_custom_spectrum(spec.csv_bytes, spec.csv_wl_unit, float(wl_lo_angstrom), float(wl_hi_angstrom))
+    return load_spectrum(spec.model, spec.teff, spec.logg, spec.metallicity, wl_lo_angstrom, wl_hi_angstrom, spec.download)
+
+
+@st.cache_resource(show_spinner="Post-processing spectrum…", max_entries=32)
+def load_processed_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
+    """Load a component and apply its rotational broadening + RV shift (cached).
+
+    The same processing feeds the Model tab and the ETC pipeline, so the two stay
+    consistent. The returned spectrum is shared between reruns; do not mutate it.
+    """
+    return apply_component_post_processing(load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom), spec.vsini, spec.u1, spec.u2, spec.rv)
+
+
+@st.cache_resource(show_spinner="Building composite spectrum…", max_entries=16)
+def build_composite(base_spec, component_specs, wl_lo_angstrom, wl_hi_angstrom, anchor_band):
+    """Anchor and sum the base and additional components (cached).
+
+    ``component_specs`` is a tuple of ``(ModelSpec, contrast)`` pairs. Returns
+    ``(composite, anchored_components)`` as from :func:`build_composite_spectrum`.
+    """
+    spectra = [load_processed_spectrum(base_spec, wl_lo_angstrom, wl_hi_angstrom)] + [
+        load_processed_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom) for spec, _contrast in component_specs
+    ]
+    contrasts = [0.0] + [contrast for _spec, contrast in component_specs]
+    return build_composite_spectrum(spectra, contrasts, anchor_band=anchor_band, return_components=True)
 
 
 def component_label(comp):
@@ -834,8 +841,43 @@ for _comp in extra_components:
     if _comp["model"] == CUSTOM_MODEL_CHOICE:
         warn_if_missing_anchor_coverage(_comp["csv_bytes"], _comp["csv_wl_unit"], f"Component {_comp['id']}")
 
+# Hashable descriptions of the base model and the additional components, used as
+# cache keys so spectra, composites and the ETC run recompute only when needed.
+base_model_spec = ModelSpec(
+    model=model_choice,
+    teff=int(teff) if teff is not None else None,
+    logg=float(logg) if logg is not None else None,
+    metallicity=float(metallicity) if metallicity is not None else None,
+    csv_bytes=custom_base_file.getvalue() if model_choice == CUSTOM_MODEL_CHOICE else None,
+    csv_wl_unit=custom_base_wl_unit,
+    download=download,
+    vsini=float(vsini),
+    u1=float(u1),
+    u2=float(u2),
+    rv=float(rv),
+)
+component_specs = tuple(
+    (
+        ModelSpec(
+            model=comp["model"],
+            teff=comp["teff"],
+            logg=comp["logg"],
+            metallicity=comp["metallicity"],
+            csv_bytes=comp["csv_bytes"],
+            csv_wl_unit=comp["csv_wl_unit"],
+            download=download,
+            vsini=comp["vsini"],
+            u1=comp["u1"],
+            u2=comp["u2"],
+            rv=comp["rv"],
+        ),
+        comp["contrast"],
+    )
+    for comp in extra_components
+)
+
 try:
-    spec = get_base_spectrum(wl_lo, wl_hi)
+    spec = load_raw_spectrum(base_model_spec, wl_lo, wl_hi)
 except Exception as exc:
     st.error(f"Could not load spectrum: {exc}")
     st.stop()
@@ -854,7 +896,7 @@ if flux.size == 0:
 # Post-processing chain (mirrors gollum show_dashboard order). The processed
 # spectrum here is reused by the ETC pipeline so the Spectrum tab and the rest
 # of the dashboard stay consistent.
-processed = apply_post_processing(spec)
+processed = load_processed_spectrum(base_model_spec, wl_lo, wl_hi)
 
 # Composite spectrum: combine the base model with the additional components.
 # Each component is anchored in the magnitude reference band (base at delta-mag 0,
@@ -864,9 +906,7 @@ composite_active = False
 composite_display_components = []
 if extra_components:
     try:
-        comp_spectra = [processed] + load_processed_components(wl_lo, wl_hi)
-        contrasts = [0.0] + [comp["contrast"] for comp in extra_components]
-        composite, anchored_components = build_composite_spectrum(comp_spectra, contrasts, anchor_band=etc_anchor_band, return_components=True)
+        composite, anchored_components = build_composite(base_model_spec, component_specs, wl_lo, wl_hi, etc_anchor_band)
         composite_display_components = [
             (
                 f"Base: {base_model_label}  \u0394m=0",
@@ -947,27 +987,22 @@ def build_etc_config(include_between_bands=False):
     )
 
 
-def compute_etc(config):
-    """Load the model spectra over the ETC span and run the ETC pipeline.
+@st.cache_data(show_spinner="Running ETC…", max_entries=8)
+def compute_etc(config, base_spec, component_specs):
+    """Load the model spectra over the ETC span and run the ETC pipeline (cached).
 
-    The spectra get the same post-processing as the Spectrum tab, and the PSG
-    telluric query goes through the Streamlit-cached ``query_telluric_curve``.
+    The result is cached on the config and model specs, so reruns caused by
+    display-only widgets (log scale, overlays, ...) reuse it. The spectra get the
+    same post-processing as the Model tab, and the PSG telluric query goes through
+    the Streamlit-cached ``query_telluric_curve``.
     """
     lo_um, hi_um = config.wavelength_span_um  # also validates the config
-    base_spec = apply_post_processing(get_base_spectrum(lo_um * 1e4, hi_um * 1e4))
-    components = []
-    if extra_components:
-        components = list(
-            zip(
-                load_processed_components(lo_um * 1e4, hi_um * 1e4),
-                [comp["contrast"] for comp in extra_components],
-                strict=True,
-            )
-        )
+    base = load_processed_spectrum(base_spec, lo_um * 1e4, hi_um * 1e4)
+    components = [(load_processed_spectrum(spec, lo_um * 1e4, hi_um * 1e4), contrast) for spec, contrast in component_specs]
     telluric_curve = None
     if config.telluric.enabled:
         telluric_curve = query_telluric_curve(telluric_band_specs(config), config.telluric.psg_params())
-    return run_etc(config, base_spec, components, telluric_curve=telluric_curve)
+    return run_etc(config, base, components, telluric_curve=telluric_curve)
 
 
 # ---------------------------------------------------------------------------
@@ -988,7 +1023,41 @@ tab_snr, tab_snr_mag, tab_model, tab_signal, tab_noise, tab_telluric, tab_slit, 
     ["SNR", "SNR vs Mag", "Model", "Signal", "Noise", "Telluric", "Slit Throughput", "Readme"]
 )
 
-with tab_model:
+
+# ---------------------------------------------------------------------------
+# CSV export helpers
+# ---------------------------------------------------------------------------
+def etc_quantity_dataframe(wl_grid_um, values, magnitude_array, mag_label, value_label):
+    """DataFrame with a wavelength column and one column per magnitude.
+
+    ``values`` has shape (n_mags, n_wl) (or (n_wl,), treated as one magnitude).
+    """
+    values = np.atleast_2d(np.asarray(values, dtype=float))
+    data = {"wavelength_um": np.asarray(wl_grid_um, dtype=float)}
+    for i, mag in enumerate(magnitude_array):
+        data[f"{value_label}[{mag_label}={mag:.2f}]"] = values[i]
+    return pd.DataFrame(data)
+
+
+def csv_download_button(make_df, filename, key, label="Download CSV"):
+    """Render a download button that exports ``make_df()`` as a CSV file.
+
+    ``make_df`` is a zero-argument callable returning a DataFrame. Streamlit only
+    calls it when the button is clicked, so large exports are not rebuilt on
+    every rerun.
+    """
+    st.download_button(
+        label,
+        lambda: make_df().to_csv(index=False).encode("utf-8"),
+        file_name=filename,
+        mime="text/csv",
+        key=key,
+    )
+
+
+@st.fragment
+def render_model_tab():
+    """Model tab: spectrum plot, summary and export. Display-only widgets here rerun just this fragment, not the whole app."""
     show_between_bands_spectrum = st.checkbox(
         "Show wavelengths between bands",
         value=True,
@@ -1107,13 +1176,16 @@ with tab_model:
         _spectrum_csv_filename = f"Custom_{_csv_stem}_spectrum.csv"
     else:
         _spectrum_csv_filename = f"{model_choice.replace(' ', '_')}_Teff{teff}_logg{logg}_Z{metallicity}_spectrum.csv"
-    st.download_button(
-        "Download spectrum CSV",
-        pd.DataFrame({"wavelength_angstrom": wavelength, "flux": flux}).to_csv(index=False).encode("utf-8"),
-        file_name=_spectrum_csv_filename,
-        mime="text/csv",
-        key="spectrum_csv",
+    csv_download_button(
+        lambda: pd.DataFrame({"wavelength_angstrom": wavelength, "flux": flux}),
+        _spectrum_csv_filename,
+        "spectrum_csv",
+        label="Download spectrum CSV",
     )
+
+
+with tab_model:
+    render_model_tab()
 
 # The telluric "between bands" toggle lives in the Telluric tab but must be read
 # before the ETC pipeline runs so it can drive the PSG query.
@@ -1140,7 +1212,11 @@ with tab_telluric:
 etc_result = None
 etc_error = None
 try:
-    etc_result = compute_etc(build_etc_config(include_between_bands=show_between_bands_telluric))
+    etc_result = compute_etc(
+        build_etc_config(include_between_bands=show_between_bands_telluric),
+        base_model_spec,
+        component_specs,
+    )
 except Exception as exc:
     etc_error = str(exc)
 
@@ -1150,33 +1226,9 @@ etc_mags_to_plot = etc_result.magnitude_array[:: max(int(mag_skip), 1)] if etc_r
 etc_title_suffix = f"{etc_instrument}  |  {model_choice}  |  {base_params_label}"
 
 
-# ---------------------------------------------------------------------------
-# CSV export helpers
-# ---------------------------------------------------------------------------
-def etc_quantity_dataframe(wl_grid_um, values, magnitude_array, mag_label, value_label):
-    """DataFrame with a wavelength column and one column per magnitude.
-
-    ``values`` has shape (n_mags, n_wl) (or (n_wl,), treated as one magnitude).
-    """
-    values = np.atleast_2d(np.asarray(values, dtype=float))
-    data = {"wavelength_um": np.asarray(wl_grid_um, dtype=float)}
-    for i, mag in enumerate(magnitude_array):
-        data[f"{value_label}[{mag_label}={mag:.2f}]"] = values[i]
-    return pd.DataFrame(data)
-
-
-def csv_download_button(df, filename, key, label="Download CSV"):
-    """Render a download button that exports ``df`` as a CSV file."""
-    st.download_button(
-        label,
-        df.to_csv(index=False).encode("utf-8"),
-        file_name=filename,
-        mime="text/csv",
-        key=key,
-    )
-
-
-with tab_signal:
+@st.fragment
+def render_signal_tab():
+    """Signal tab. Display-only widgets here rerun just this fragment, not the whole app."""
     if etc_result is not None:
         signal_log_y = st.checkbox(
             "Log scale (y-axis)",
@@ -1201,23 +1253,27 @@ with tab_signal:
         )
         if not etc_result.telluric_applied:
             st.caption("Telluric model not applied (enable it in the ETC sidebar section).")
-        _mag_label = f"{etc_result.anchor_band}mag"
-        signal_export_df = etc_quantity_dataframe(
-            etc_result.wl_grid_um,
-            etc_result.signal,
-            etc_result.magnitude_array,
-            _mag_label,
-            "signal_e-",
-        )
-        flux_export_df = etc_quantity_dataframe(
-            etc_result.wl_grid_um,
-            etc_result.flux,
-            etc_result.magnitude_array,
-            _mag_label,
-            "flux_erg_s_cm2_Hz",
-        )
+
+        def signal_flux_df():
+            mag_label = f"{etc_result.anchor_band}mag"
+            signal_df = etc_quantity_dataframe(
+                etc_result.wl_grid_um,
+                etc_result.signal,
+                etc_result.magnitude_array,
+                mag_label,
+                "signal_e-",
+            )
+            flux_df = etc_quantity_dataframe(
+                etc_result.wl_grid_um,
+                etc_result.flux,
+                etc_result.magnitude_array,
+                mag_label,
+                "flux_erg_s_cm2_Hz",
+            )
+            return pd.concat([signal_df, flux_df.drop(columns="wavelength_um")], axis=1)
+
         csv_download_button(
-            pd.concat([signal_export_df, flux_export_df.drop(columns="wavelength_um")], axis=1),
+            signal_flux_df,
             f"{etc_instrument}_signal_flux_vs_wavelength.csv",
             "signal_csv",
             label="Download signal + flux CSV",
@@ -1225,7 +1281,14 @@ with tab_signal:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
-with tab_noise:
+
+with tab_signal:
+    render_signal_tab()
+
+
+@st.fragment
+def render_noise_tab():
+    """Noise tab (total or per-component). Display-only widgets here rerun just this fragment, not the whole app."""
     if etc_result is not None:
         noise_log_y = st.checkbox(
             "Log scale (y-axis)",
@@ -1279,25 +1342,29 @@ with tab_noise:
                 width="stretch",
                 key="noise_chart",
             )
-        _mag_label = f"{etc_result.anchor_band}mag"
-        noise_export_df = etc_quantity_dataframe(
-            etc_result.wl_grid_um,
-            etc_result.noise,
-            etc_result.magnitude_array,
-            _mag_label,
-            "total_noise_e-",
-        )
-        for _name, _arr in etc_result.noise_components.items():
-            _comp_df = etc_quantity_dataframe(
+
+        def noise_df():
+            mag_label = f"{etc_result.anchor_band}mag"
+            df = etc_quantity_dataframe(
                 etc_result.wl_grid_um,
-                _arr,
+                etc_result.noise,
                 etc_result.magnitude_array,
-                _mag_label,
-                f"{_name.lower().replace(' ', '_')}_noise_e-",
+                mag_label,
+                "total_noise_e-",
             )
-            noise_export_df = pd.concat([noise_export_df, _comp_df.drop(columns="wavelength_um")], axis=1)
+            for name, arr in etc_result.noise_components.items():
+                comp_df = etc_quantity_dataframe(
+                    etc_result.wl_grid_um,
+                    arr,
+                    etc_result.magnitude_array,
+                    mag_label,
+                    f"{name.lower().replace(' ', '_')}_noise_e-",
+                )
+                df = pd.concat([df, comp_df.drop(columns="wavelength_um")], axis=1)
+            return df
+
         csv_download_button(
-            noise_export_df,
+            noise_df,
             f"{etc_instrument}_noise_vs_wavelength.csv",
             "noise_csv",
             label="Download noise CSV (total + components)",
@@ -1305,7 +1372,14 @@ with tab_noise:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
-with tab_snr:
+
+with tab_noise:
+    render_noise_tab()
+
+
+@st.fragment
+def render_snr_tab():
+    """SNR vs wavelength tab. Display-only widgets here rerun just this fragment, not the whole app."""
     if etc_result is not None:
         snr_log_y = st.checkbox(
             "Log scale (y-axis)",
@@ -1329,7 +1403,7 @@ with tab_snr:
             key="snr_chart",
         )
         csv_download_button(
-            etc_quantity_dataframe(
+            lambda: etc_quantity_dataframe(
                 etc_result.wl_grid_um,
                 etc_result.snr,
                 etc_result.magnitude_array,
@@ -1343,7 +1417,14 @@ with tab_snr:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
-with tab_snr_mag:
+
+with tab_snr:
+    render_snr_tab()
+
+
+@st.fragment
+def render_snr_mag_tab():
+    """SNR vs magnitude tab. Display-only widgets here rerun just this fragment, not the whole app."""
     if etc_result is not None:
         snr_mag_log_y = st.checkbox(
             "Log scale (y-axis)",
@@ -1365,7 +1446,7 @@ with tab_snr_mag:
         )
         st.caption("Per-band SNR is the median of the per-wavelength SNR within each band's range.")
         csv_download_button(
-            pd.DataFrame(
+            lambda: pd.DataFrame(
                 {
                     f"{etc_result.anchor_band}mag": etc_result.magnitude_array,
                     **{f"snr_{bnd}": vals for bnd, vals in etc_result.snr_per_band.items()},
@@ -1378,7 +1459,14 @@ with tab_snr_mag:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
-with tab_telluric:
+
+with tab_snr_mag:
+    render_snr_mag_tab()
+
+
+@st.fragment
+def render_telluric_tab():
+    """Telluric tab: transmittance plot and export. Display-only widgets here rerun just this fragment, not the whole app."""
     if etc_result is not None:
         if etc_result.telluric_wave_um is not None:
             telluric_log_y = st.checkbox(
@@ -1404,7 +1492,7 @@ with tab_telluric:
                 "between bands."
             )
             csv_download_button(
-                pd.DataFrame(
+                lambda: pd.DataFrame(
                     {
                         "wavelength_um": etc_result.telluric_wave_um,
                         "transmittance": etc_result.telluric_trans,
@@ -1422,7 +1510,14 @@ with tab_telluric:
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
 
-with tab_slit:
+
+with tab_telluric:
+    render_telluric_tab()
+
+
+@st.fragment
+def render_slit_tab():
+    """Slit-throughput tab. Display-only widgets here rerun just this fragment, not the whole app."""
     if etc_result is not None:
         if etc_result.slit_result is not None:
             slit_mode_label = slit_info.get("mode", "seeing") if slit_info else "?"
@@ -1473,7 +1568,7 @@ with tab_slit:
             if _slit.get("theta_seeing_arcsec") is not None:
                 _slit_export["theta_seeing_arcsec"] = _slit["theta_seeing_arcsec"]
             csv_download_button(
-                pd.DataFrame(_slit_export),
+                lambda: pd.DataFrame(_slit_export),
                 f"{etc_instrument}_slit_throughput.csv",
                 "slit_csv",
                 label="Download slit throughput CSV",
@@ -1486,6 +1581,10 @@ with tab_slit:
             )
     else:
         st.error(f"Could not compute ETC quantities: {etc_error}")
+
+
+with tab_slit:
+    render_slit_tab()
 
 with tab_readme:
     st.markdown(
