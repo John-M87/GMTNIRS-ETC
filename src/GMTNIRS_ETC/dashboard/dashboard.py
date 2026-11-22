@@ -8,14 +8,16 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from GMTNIRS_ETC.etc_pipeline import (
-    EtcConfig,
-    SlitConfig,
-    TelluricConfig,
-    query_telluric_curve as _query_telluric_curve,
-    run_etc,
-    telluric_band_specs,
+from GMTNIRS_ETC.dashboard.cache import (
+    build_composite,
+    compute_etc,
+    load_instrument_config,
+    load_instrument_registry,
+    load_processed_spectrum,
+    load_raw_spectrum,
+    parse_custom_csv_cached,
 )
+from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig
 from GMTNIRS_ETC.export import (
     noise_dataframe,
     signal_flux_dataframe,
@@ -25,11 +27,6 @@ from GMTNIRS_ETC.export import (
     spectrum_csv_filename,
     spectrum_dataframe,
     telluric_dataframe,
-)
-from GMTNIRS_ETC.file_handling import (
-    load_instrument_config as _load_instrument_config,
-    load_instrument_registry as _load_instrument_registry,
-    parse_custom_model_csv,
 )
 from GMTNIRS_ETC.models import (
     BASE_GRID_DEFAULTS,
@@ -42,12 +39,9 @@ from GMTNIRS_ETC.models import (
     MODEL_GRIDS,
     Component,
     ModelSpec,
-    apply_post_processing,
     composite_component_labels,
     prepare_display_spectrum,
-    slice_custom_spectrum,
 )
-from GMTNIRS_ETC.photometry_utils import build_composite_spectrum
 from GMTNIRS_ETC.plotting import (
     build_etc_figure,
     build_noise_components_figure,
@@ -163,15 +157,6 @@ def render_post_processing(containers, *, keys, compact=False):
     return values
 
 
-# ---------------------------------------------------------------------------
-# ETC (Signal / Noise / SNR) instrument configuration
-# ---------------------------------------------------------------------------
-# The list of instruments and their per-band / telescope parameters are read from
-# the instrumental-config registry and the per-instrument JSON files under
-# data/instrumental_configs/ (see GMTNIRS_ETC.file_handling). The loaders are
-# wrapped here with Streamlit caching for the dashboard.
-load_instrument_registry = st.cache_data(show_spinner=False)(_load_instrument_registry)
-load_instrument_config = st.cache_data(show_spinner=False)(_load_instrument_config)
 logger = logging.getLogger(__name__)
 
 # Errors expected from user input or the environment: a malformed or non-overlapping
@@ -179,8 +164,6 @@ logger = logging.getLogger(__name__)
 # or a missing model file / failed download (OSError). These are reported with a
 # short message; anything else is a bug and is shown with its full traceback.
 EXPECTED_ERRORS = (ValueError, OSError)
-
-query_telluric_curve = st.cache_data(show_spinner="Querying PSG telluric model…")(_query_telluric_curve)
 
 # Page config
 st.set_page_config(page_title="Gollum Spectrum Explorer", layout="wide")
@@ -555,19 +538,6 @@ with components_box:
         extra_components = [comp for comp in extra_components if comp.id not in _missing_csv_ids]
 
 
-# Load & plot spectrum
-@st.cache_resource(show_spinner="Loading spectrum…")
-def load_spectrum(model_name, teff, logg, metallicity, wl_lo, wl_hi, download):
-    """Load a grid model spectrum (cached by Streamlit)."""
-    return MODEL_GRIDS[model_name].load(teff, logg, metallicity, wl_lo, wl_hi, download)
-
-
-@st.cache_resource(show_spinner="Parsing custom model CSV\u2026")
-def parse_custom_csv_cached(csv_bytes, wl_unit):
-    """Parse an uploaded CSV into a PrecomputedSpectrum (cached on file bytes)."""
-    return parse_custom_model_csv(csv_bytes, wl_unit)
-
-
 def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
     """Warn when a custom CSV does not cover the magnitude reference band.
 
@@ -592,38 +562,6 @@ def warn_if_missing_anchor_coverage(csv_bytes, wl_unit, label):
             f"{band_lo:.0f}-{band_hi:.0f} \u00c5. Magnitude anchoring (composite "
             "spectra and the ETC) may fail or give unreliable results."
         )
-
-
-def load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
-    """Load a component's model (grid or custom CSV) over the given Angstrom range."""
-    if spec.is_custom:
-        return slice_custom_spectrum(parse_custom_csv_cached(spec.csv_bytes, spec.csv_wl_unit), float(wl_lo_angstrom), float(wl_hi_angstrom))
-    return load_spectrum(spec.model, spec.teff, spec.logg, spec.metallicity, wl_lo_angstrom, wl_hi_angstrom, spec.download)
-
-
-@st.cache_resource(show_spinner="Post-processing spectrum…", max_entries=32)
-def load_processed_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom):
-    """Load a component and apply its rotational broadening + RV shift (cached).
-
-    The same processing feeds the Model tab and the ETC pipeline, so the two stay
-    consistent. The returned spectrum is shared between reruns; do not mutate it.
-    """
-    raw = load_raw_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom)
-    return apply_post_processing(raw, vsini=spec.vsini, u1=spec.u1, u2=spec.u2, rv=spec.rv)
-
-
-@st.cache_resource(show_spinner="Building composite spectrum…", max_entries=16)
-def build_composite(base_spec, component_specs, wl_lo_angstrom, wl_hi_angstrom, anchor_band):
-    """Anchor and sum the base and additional components (cached).
-
-    ``component_specs`` is a tuple of ``(ModelSpec, contrast)`` pairs. Returns
-    ``(composite, anchored_components)`` as from :func:`build_composite_spectrum`.
-    """
-    spectra = [load_processed_spectrum(base_spec, wl_lo_angstrom, wl_hi_angstrom)] + [
-        load_processed_spectrum(spec, wl_lo_angstrom, wl_hi_angstrom) for spec, _contrast in component_specs
-    ]
-    contrasts = [0.0] + [contrast for _spec, contrast in component_specs]
-    return build_composite_spectrum(spectra, contrasts, anchor_band=anchor_band, return_components=True)
 
 
 if wl_lo >= wl_hi:
@@ -724,24 +662,6 @@ def build_etc_config(include_between_bands=False):
             wavefront_error_nm=float(slit_wavefront_error) if use_slit_model else None,
         ),
     )
-
-
-@st.cache_data(show_spinner="Running ETC…", max_entries=8)
-def compute_etc(config, base_spec, component_specs):
-    """Load the model spectra over the ETC span and run the ETC pipeline (cached).
-
-    The result is cached on the config and model specs, so reruns caused by
-    display-only widgets (log scale, overlays, ...) reuse it. The spectra get the
-    same post-processing as the Model tab, and the PSG telluric query goes through
-    the Streamlit-cached ``query_telluric_curve``.
-    """
-    lo_um, hi_um = config.wavelength_span_um  # also validates the config
-    base = load_processed_spectrum(base_spec, lo_um * 1e4, hi_um * 1e4)
-    components = [(load_processed_spectrum(spec, lo_um * 1e4, hi_um * 1e4), contrast) for spec, contrast in component_specs]
-    telluric_curve = None
-    if config.telluric.enabled:
-        telluric_curve = query_telluric_curve(telluric_band_specs(config), config.telluric.psg_params())
-    return run_etc(config, base, components, telluric_curve=telluric_curve)
 
 
 # ---------------------------------------------------------------------------

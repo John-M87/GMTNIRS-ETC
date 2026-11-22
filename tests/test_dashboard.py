@@ -13,10 +13,9 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-import GMTNIRS_ETC.etc_pipeline
-import GMTNIRS_ETC.photometry_utils
 from conftest import make_flat_spectrum
 from GMTNIRS_ETC import models
+from GMTNIRS_ETC.dashboard import cache
 
 DASHBOARD = Path(__file__).resolve().parents[1] / "src" / "GMTNIRS_ETC" / "dashboard" / "dashboard.py"
 TIMEOUT = 120
@@ -108,7 +107,7 @@ def test_unexpected_etc_error(monkeypatch):
     def broken_run_etc(*_args, **_kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(GMTNIRS_ETC.etc_pipeline, "run_etc", broken_run_etc)
+    monkeypatch.setattr(cache, "run_etc", broken_run_etc)
     at = run_app()
     assert len(at.exception) == ETC_TAB_COUNT
     assert len(at.error) == ETC_TAB_COUNT
@@ -121,7 +120,7 @@ def test_composite_value_error(monkeypatch):
     def broken_composite(*_args, **_kwargs):
         raise ValueError("bad composite")
 
-    monkeypatch.setattr(GMTNIRS_ETC.photometry_utils, "build_composite_spectrum", broken_composite)
+    monkeypatch.setattr(cache, "build_composite_spectrum", broken_composite)
     at = add_component(run_app())
     assert not at.exception
     warnings = [w.value for w in at.warning]
