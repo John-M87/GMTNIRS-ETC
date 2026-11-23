@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import streamlit as st
 
-from GMTNIRS_ETC.etc_pipeline import EtcConfig, EtcResult
-
-_TIMES = "\u00d7"
+from GMTNIRS_ETC.etc_pipeline import EtcConfig, EtcResult, required_exposures
 
 
 def exposure_text(config: EtcConfig) -> str:
-    """Exposure setup, e.g. ``12 x 300 s = 3600 s`` (with a multiplication sign)."""
+    """Exposure setup, e.g. ``12 x 300 s = 3600 s``."""
     if config.band_exposures:
         return "per-band exposures"
     n_exp = config.total_time_s / config.exposure_time_s
-    return f"{n_exp:g} {_TIMES} {config.exposure_time_s:g} s = {config.total_time_s:g} s"
+    return f"{n_exp:g} x {config.exposure_time_s:g} s = {config.total_time_s:g} s"
 
 
 def observation_text(config: EtcConfig, instrument_name: str, model_label: str, n_components: int, magnitude: float) -> str:
@@ -67,31 +63,6 @@ def format_snr(value: float) -> str:
 # ---------------------------------------------------------------------------
 # Time to reach a target SNR
 # ---------------------------------------------------------------------------
-def required_exposures(result: EtcResult, config: EtcConfig, target_snr: float, mag_index: int) -> dict[str, tuple[int, float] | None]:
-    """Whole exposures needed in each band to reach ``target_snr``, as ``(n_exposures, exposure_time_s)``.
-
-    At a fixed exposure (frame) time every noise variance grows linearly with
-    the total time: shot, background and dark current with the integration
-    time, read noise with the number of exposures. The SNR therefore scales as
-    sqrt(total time), so the required time is ``T * (target / SNR)**2``, rounded
-    up to whole exposures. Each band uses its own exposure time and total when
-    per-band exposures are set. A band whose SNR is not a positive number maps
-    to None.
-    """
-    required = {}
-    for bnd, snr in band_snr_at(result, mag_index).items():
-        if not (np.isfinite(snr) and snr > 0):
-            required[bnd] = None
-            continue
-        info = result.band_info_dict[bnd]
-        exposure_time = float(info.get("exposure_time_s", config.exposure_time_s))
-        total_time = float(info.get("integration_time_s", config.total_time_s))
-        n_exposures = total_time / exposure_time * (target_snr / snr) ** 2
-        # Round before ceil so floating-point noise (e.g. 48.000000001) does not add an exposure.
-        required[bnd] = (max(1, math.ceil(round(n_exposures, 9))), exposure_time)
-    return required
-
-
 def format_duration(seconds: float) -> str:
     """A duration in the most readable unit: seconds, minutes or hours."""
     if seconds < 120:
@@ -102,11 +73,11 @@ def format_duration(seconds: float) -> str:
 
 
 def required_time_text(required: tuple[int, float] | None) -> str:
-    """E.g. ``48 x 300 s (4.0 h)`` (with a multiplication sign), or ``n/a``."""
+    """E.g. ``48 x 300 s (4.0 h)``, or ``n/a``."""
     if required is None:
         return "n/a"
     n_exposures, exposure_time = required
-    return f"{n_exposures:,} {_TIMES} {exposure_time:g} s ({format_duration(n_exposures * exposure_time)})"
+    return f"{n_exposures:,} x {exposure_time:g} s ({format_duration(n_exposures * exposure_time)})"
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +125,12 @@ def noise_regime_text(regime: tuple[str, float] | None) -> str:
     return f"{NOISE_REGIMES.get(name, name)} ({share:.0%} of variance)"
 
 
+def solved_time_text(config: EtcConfig, target_snr: float, band: str) -> str:
+    """Headline of the time mode, e.g. ``Time for SNR 100 in K: 2 x 300 s (10.0 min)``."""
+    n_exposures = round(config.total_time_s / config.exposure_time_s)
+    return f"Time for SNR {target_snr:g} in {band}: {required_time_text((n_exposures, config.exposure_time_s))}"
+
+
 def render_summary(
     container,
     result: EtcResult | None,
@@ -162,15 +139,19 @@ def render_summary(
     instrument_name: str,
     model_label: str,
     n_components: int,
-    target_snr: float,
+    time_goal: tuple[float, str] | None = None,
 ):
     """Fill ``container`` with the run summary and the per-band SNR cards.
 
-    Each card shows the band's median SNR, the time needed to reach
-    ``target_snr`` and the dominant noise term. Draws nothing when the ETC run
-    failed (the tabs report the error). When a magnitude range is swept, a
-    slider picks the magnitude the cards show; it is display-only and runs as a
-    fragment, so moving it does not rerun the app.
+    ``time_goal`` is ``(target_snr, band)`` when the dashboard solved for the
+    time (``config`` then holds the solved total time), or None when the user
+    set the time. In the time mode the summary leads with the solved time and
+    each card also shows the time its own band would need. Every card shows the
+    band's median SNR and the dominant noise term.
+
+    Draws nothing when the ETC run failed (the tabs report the error). When a
+    magnitude range is swept, a slider picks the magnitude the cards show; it is
+    display-only and runs as a fragment, so moving it does not rerun the app.
     """
     if result is None:
         return
@@ -188,22 +169,29 @@ def render_summary(
             )
             mag_index = labels.index(chosen)
 
+        if time_goal is not None:
+            header.markdown(f"### {solved_time_text(config, *time_goal)}")
         header.markdown(f"**{observation_text(config, instrument_name, model_label, n_components, float(mags[mag_index]))}**")
         header.caption(conditions_text(config, result))
 
         snr = band_snr_at(result, mag_index)
-        required = required_exposures(result, config, target_snr, mag_index)
         regimes = noise_regimes(result, mag_index)
+        required = required_exposures(result, config, time_goal[0], mag_index) if time_goal is not None else None
         for col, (bnd, value) in zip(st.columns(len(snr)), snr.items(), strict=True):
             col.metric(f"{bnd} SNR", format_snr(value), border=True)
-            col.caption(f"SNR {target_snr:g} in {required_time_text(required[bnd])}")
+            if required is not None:
+                col.caption(f"SNR {time_goal[0]:g} in {required_time_text(required[bnd])}")
             col.caption(noise_regime_text(regimes[bnd]))
-        st.caption(
-            "Median SNR per resolution element within each band. The time to reach the target SNR "
-            "(set under Observation in the sidebar) keeps the current exposure time and rounds up to "
-            "whole exposures; SNR grows as the square root of the total time. The noise regime is the "
-            "term with the largest share of the noise variance; it does not change with the total time."
-        )
+
+        notes = ["Median SNR per resolution element within each band at the time above."]
+        if time_goal is not None:
+            notes.append(
+                "The solved time keeps the exposure time per frame and rounds up to whole exposures "
+                "(SNR grows as the square root of the total time). All bands are observed for that "
+                "time; each card also shows the time its own band would need."
+            )
+        notes.append("The noise regime is the term with the largest share of the noise variance; it does not change with the total time.")
+        st.caption(" ".join(notes))
 
     fragment.__name__ = fragment.__qualname__ = "summary_fragment"
     with container:

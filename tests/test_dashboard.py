@@ -93,16 +93,69 @@ def card_captions(at, prefix):
     return [c.value for c in at.main.caption if c.value.startswith(prefix)]
 
 
-def test_cards_show_required_time_and_noise_regime():
+def sidebar_number_input(at, label):
+    return next(ni for ni in at.sidebar.number_input if ni.label == label)
+
+
+def switch_to_time_mode(at):
+    at.sidebar.radio(key="calc_mode").set_value("Time for a target SNR").run()
+    assert_no_errors(at)
+    return at
+
+
+def headline(at):
+    return [m.value for m in at.main.markdown if m.value.startswith("### Time for SNR")]
+
+
+def test_snr_mode_cards_show_noise_regime_only():
     at = run_app()
+    assert len([c for c in at.main.caption if c.value.endswith("% of variance)")]) == 6
+    assert not card_captions(at, "SNR 100 in ")
+    assert not headline(at)
+    assert not [ni for ni in at.sidebar.number_input if ni.label == "Target SNR"]
+    assert not sidebar_number_input(at, "Total integration time (s)").disabled
+
+
+def test_time_mode_solves_for_time():
+    at = switch_to_time_mode(run_app())
+    assert headline(at)[0].startswith("### Time for SNR 100 in K: ")
     assert len(card_captions(at, "SNR 100 in ")) == 6
     assert len([c for c in at.main.caption if c.value.endswith("% of variance)")]) == 6
+    # The run uses the solved time, so the K card reaches the target.
+    k_snr = card_values(at)[[m.label for m in snr_cards(at)].index("K SNR")]
+    assert k_snr >= 100
+    assert sidebar_number_input(at, "Total integration time (s)").disabled
+    # A single magnitude: no sweep inputs and no summary slider.
+    assert not [ni for ni in at.sidebar.number_input if ni.label == "Max K-band magnitude"]
+    assert not at.select_slider
 
-    target = next(ni for ni in at.sidebar.number_input if ni.label == "Target SNR")
-    target.set_value(400.0).run()
+    sidebar_number_input(at, "Target SNR").set_value(400.0).run()
     assert_no_errors(at)
+    assert headline(at)[0].startswith("### Time for SNR 400 in K: ")
     assert len(card_captions(at, "SNR 400 in ")) == 6
-    assert not card_captions(at, "SNR 100 in ")
+
+    at.sidebar.selectbox(key="target_band_input").set_value("M").run()
+    assert_no_errors(at)
+    assert headline(at)[0].startswith("### Time for SNR 400 in M: ")
+
+
+def test_inputs_keep_their_values_across_mode_switches():
+    at = run_app()
+    sidebar_number_input(at, "Min K-band magnitude").set_value(16.0).run()
+    sidebar_number_input(at, "Max K-band magnitude").set_value(18.0).run()
+    switch_to_time_mode(at)
+    assert sidebar_number_input(at, "K-band magnitude").value == 16.0
+    sidebar_number_input(at, "Target SNR").set_value(50.0).run()
+    sidebar_number_input(at, "K-band magnitude").set_value(19.0).run()
+
+    at.sidebar.radio(key="calc_mode").set_value("SNR for a given time").run()
+    assert_no_errors(at)
+    assert sidebar_number_input(at, "Min K-band magnitude").value == 19.0
+    # The hidden sweep's maximum was raised to keep the range valid.
+    assert sidebar_number_input(at, "Max K-band magnitude").value == 19.0
+
+    switch_to_time_mode(at)
+    assert sidebar_number_input(at, "Target SNR").value == 50.0
 
 
 def test_summary_slider_picks_magnitude_for_cards():

@@ -14,12 +14,10 @@ from GMTNIRS_ETC.dashboard.summary import (
     noise_regime_text,
     noise_regimes,
     observation_text,
-    required_exposures,
     required_time_text,
+    solved_time_text,
 )
-from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig, run_etc
-
-TIMES = "\u00d7"
+from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig, required_exposures, run_etc
 
 
 @pytest.fixture(scope="module")
@@ -33,14 +31,12 @@ def result(config, flat_spectrum):
 
 
 def test_exposure_text_global_and_per_band(config):
-    assert exposure_text(config) == f"12 {TIMES} 300 s = 3600 s"
+    assert exposure_text(config) == "12 x 300 s = 3600 s"
     assert exposure_text(replace(config, band_exposures={"K": (100.0, 3)})) == "per-band exposures"
 
 
 def test_observation_text(config):
-    assert observation_text(config, "GMTNIRS", "PHOENIX 3000 K", 0, 14.0) == (
-        f"GMTNIRS  |  PHOENIX 3000 K  |  K = 14.00  |  12 {TIMES} 300 s = 3600 s"
-    )
+    assert observation_text(config, "GMTNIRS", "PHOENIX 3000 K", 0, 14.0) == ("GMTNIRS  |  PHOENIX 3000 K  |  K = 14.00  |  12 x 300 s = 3600 s")
     assert "PHOENIX 3000 K + 1 component  |" in observation_text(config, "GMTNIRS", "PHOENIX 3000 K", 1, 14.0)
     assert "PHOENIX 3000 K + 2 components  |" in observation_text(config, "GMTNIRS", "PHOENIX 3000 K", 2, 14.0)
 
@@ -114,9 +110,14 @@ def test_required_exposures_at_least_one_and_none_without_snr(config, result):
     assert required["J"] is not None
 
 
+def test_solved_time_text(config):
+    solved = replace(config, total_time_s=600.0)
+    assert solved_time_text(solved, 100.0, "K") == "Time for SNR 100 in K: 2 x 300 s (10.0 min)"
+
+
 def test_required_time_text_and_durations():
-    assert required_time_text((12, 300.0)) == f"12 {TIMES} 300 s (1.0 h)"
-    assert required_time_text((2_000, 300.0)) == f"2,000 {TIMES} 300 s (166.7 h)"
+    assert required_time_text((12, 300.0)) == "12 x 300 s (1.0 h)"
+    assert required_time_text((2_000, 300.0)) == "2,000 x 300 s (166.7 h)"
     assert required_time_text(None) == "n/a"
     assert format_duration(90) == "90 s"
     assert format_duration(600) == "10.0 min"

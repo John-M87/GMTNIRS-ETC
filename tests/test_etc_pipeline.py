@@ -1,10 +1,19 @@
 """End-to-end ETC pipeline (GMTNIRS_ETC.etc_pipeline), run offline on a flat spectrum."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from conftest import INSTRUMENTS
-from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig, run_etc
+from GMTNIRS_ETC.etc_pipeline import (
+    EtcConfig,
+    SlitConfig,
+    TelluricConfig,
+    reference_config_for_time_solve,
+    run_etc,
+    solve_total_time,
+)
 from GMTNIRS_ETC.file_handling import get_throughput_csv_path
 from GMTNIRS_ETC.throughput import format_throughput_data, load_throughput_data
 
@@ -109,3 +118,40 @@ def test_slit_model_replaces_static_slit_row(flat_spectrum, instrument):
         mask = (on.wl_grid_um > lo) & (on.wl_grid_um < hi)
         expected = on.slit_result["throughput"][mask] / slit_row[band]
         np.testing.assert_allclose(on.signal[0, mask] / off.signal[0, mask], expected, rtol=1e-6, err_msg=band)
+
+
+# ---------------------------------------------------------------------------
+# Solving for the time needed to reach a target SNR
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(("target_snr", "band"), [(100.0, "K"), (100.0, "M"), (1000.0, "J")])
+def test_solved_time_reaches_target_and_no_less_would(flat_spectrum, target_snr, band):
+    config = make_config(mag_min=14.0, mag_max=14.0, exposure_time_s=120.0)
+    reference = run_etc(reference_config_for_time_solve(config), flat_spectrum)
+    solved = solve_total_time(reference, config, target_snr, band)
+
+    n_exposures = solved.total_time_s / config.exposure_time_s
+    assert n_exposures == int(n_exposures) >= 1
+    assert solved.exposure_time_s == config.exposure_time_s
+    assert run_etc(solved, flat_spectrum).snr_per_band[band][0] >= target_snr * (1 - 1e-9)
+    if n_exposures > 1:
+        fewer = replace(solved, total_time_s=solved.total_time_s - config.exposure_time_s)
+        assert run_etc(fewer, flat_spectrum).snr_per_band[band][0] < target_snr
+
+
+def test_time_solve_ignores_per_band_exposures(flat_spectrum):
+    config = make_config(mag_min=14.0, mag_max=14.0, band_exposures={"K": (100.0, 5)})
+    reference_config = reference_config_for_time_solve(config)
+    assert reference_config.band_exposures is None
+    assert reference_config.total_time_s == config.exposure_time_s
+    solved = solve_total_time(run_etc(reference_config, flat_spectrum), config, 100.0, "K")
+    assert solved.band_exposures is None
+
+
+def test_time_solve_rejects_unselected_band_and_invalid_snr(flat_spectrum):
+    config = make_config(bands=("J", "H"), mag_min=14.0, mag_max=14.0)
+    reference = run_etc(reference_config_for_time_solve(config), flat_spectrum)
+    with pytest.raises(ValueError, match="band K is not selected"):
+        solve_total_time(reference, config, 100.0, "K")
+    broken = replace(reference, snr_per_band={**reference.snr_per_band, "H": np.array([np.nan])})
+    with pytest.raises(ValueError, match="SNR in band H is not a positive number"):
+        solve_total_time(broken, config, 100.0, "H")

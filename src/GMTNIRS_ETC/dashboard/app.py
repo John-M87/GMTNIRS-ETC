@@ -49,6 +49,7 @@ from GMTNIRS_ETC.dashboard.tabs.etc_tabs import (
 )
 from GMTNIRS_ETC.dashboard.tabs.model_tab import DisplaySpectrum, render_model_tab
 from GMTNIRS_ETC.dashboard.tabs.readme_tab import render_readme_tab
+from GMTNIRS_ETC.etc_pipeline import reference_config_for_time_solve, solve_total_time
 from GMTNIRS_ETC.models import composite_component_labels, prepare_display_spectrum
 
 logger = logging.getLogger(__name__)
@@ -80,7 +81,7 @@ class PageLayout:
     postproc_box: DeltaGenerator  # sidebar "Target": "Post-Processing" expander
     components_box: DeltaGenerator  # sidebar "Target": "Additional model components" expander
     etc_header: DeltaGenerator  # sidebar "Instrument": instrument / bands
-    target_snr: DeltaGenerator  # sidebar "Observation": target SNR, below the Exposure expander
+    observation: DeltaGenerator  # sidebar "Observation": "Calculate" switch (+ target SNR and band), above the Exposure expander
     etc_expanders: EtcExpanders  # magnitude range, exposure, PSG telluric, slit throughput, telescope & detector, wavelength grid
     model_display_box: DeltaGenerator  # sidebar "Advanced": model wavelength range + normalise
     messages: DeltaGenerator  # page-level errors, warnings and infos, above the summary
@@ -108,7 +109,7 @@ def build_page_layout() -> PageLayout:
     sidebar.subheader("1. Target")
     model_header = sidebar.container()
     reference_band = sidebar.container()
-    magnitude = sidebar.expander("Magnitude range", expanded=True)
+    magnitude = sidebar.expander("Magnitude", expanded=True)
     postproc_box = sidebar.expander("Post-Processing")
     components_box = sidebar.expander("Additional model components")
 
@@ -116,8 +117,8 @@ def build_page_layout() -> PageLayout:
     etc_header = sidebar.container()
 
     sidebar.subheader("3. Observation")
+    observation = sidebar.container()
     exposure = sidebar.expander("Exposure", expanded=True)
-    target_snr = sidebar.container()
 
     sidebar.subheader("4. Conditions")
     telluric = sidebar.expander("PSG telluric parameters")
@@ -151,7 +152,7 @@ def build_page_layout() -> PageLayout:
         postproc_box=postproc_box,
         components_box=components_box,
         etc_header=etc_header,
-        target_snr=target_snr,
+        observation=observation,
         etc_expanders=EtcExpanders(
             magnitude=magnitude,
             telescope=telescope,
@@ -272,18 +273,27 @@ def prepare_model_spectrum(messages: DeltaGenerator, model: ModelPanel, etc: Etc
     )
 
 
-def run_etc_safely(config, model: ModelPanel):
-    """Run the cached ETC; return ``(result, None)`` or ``(None, exception)``.
+def run_etc_safely(etc: EtcPanel, model: ModelPanel):
+    """Run the cached ETC; return ``(result, config, None)`` or ``(None, config, exception)``.
 
-    A failure is reported in every ETC tab while the Model tab keeps working;
-    unexpected errors are also logged with their traceback.
+    In the time mode (``etc.time_goal`` set) a single-exposure reference run
+    gives the SNR to scale from, the total time is solved, and the ETC is run
+    again at that time; the returned config holds the solved time. A failure
+    is reported in every ETC tab while the Model tab keeps working; unexpected
+    errors are also logged with their traceback.
     """
+    config = etc.config
+    components = _component_cache_keys(model)
     try:
-        return compute_etc(config, model.base, _component_cache_keys(model)), None
+        if etc.time_goal is not None:
+            target_snr, band = etc.time_goal
+            reference = compute_etc(reference_config_for_time_solve(config), model.base, components)
+            config = solve_total_time(reference, config, target_snr, band)
+        return compute_etc(config, model.base, components), config, None
     except Exception as exc:
         if not isinstance(exc, EXPECTED_ERRORS):
             logger.exception("ETC computation failed")
-        return None, exc
+        return None, config, exc
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +305,7 @@ def main():
 
     # The ETC panel renders first: the model panel's components use its reference band.
     # (Rendering order does not affect placement: the containers already exist.)
-    etc = render_etc_panel(layout.etc_header, layout.reference_band, layout.target_snr, layout.etc_expanders)
+    etc = render_etc_panel(layout.etc_header, layout.reference_band, layout.observation, layout.etc_expanders)
     model = render_model_panel(
         layout.model_header,
         layout.postproc_box,
@@ -310,15 +320,15 @@ def main():
 
     # The Telluric tab's checkbox changes the ETC computation, so it is drawn before the ETC runs.
     render_telluric_controls(tabs.telluric)
-    result, error = run_etc_safely(etc.config, model)
+    result, config, error = run_etc_safely(etc, model)
     render_summary(
         layout.summary,
         result,
-        etc.config,
+        config,
         instrument_name=etc.instrument_name,
         model_label=model.base.label,
         n_components=len(model.components),
-        target_snr=etc.target_snr,
+        time_goal=etc.time_goal,
     )
 
     ctx = DashboardContext(
@@ -327,7 +337,7 @@ def main():
         # Magnitudes drawn as curves in the per-wavelength plots (display-only down-sampling).
         mags_to_plot=result.magnitude_array[:: max(etc.mag_skip, 1)] if result is not None else None,
         slit_info=etc.slit_info,
-        slit_params=etc.config.slit,
+        slit_params=config.slit,
     )
     render_signal_tab(tabs.signal, result, error, ctx)
     render_noise_tab(tabs.noise, result, error, ctx)

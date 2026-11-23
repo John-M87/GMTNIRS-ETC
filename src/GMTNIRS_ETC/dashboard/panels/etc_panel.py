@@ -22,15 +22,44 @@ from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig
 # an on_change callback and is re-synced from it before it is drawn.
 TELLURIC_ENABLED_KEY = "telluric_enabled"
 
-# Default SNR goal for the summary's required-time estimate.
+# The two calculation directions offered by the "Calculate" switch.
+MODE_SNR = "SNR for a given time"
+MODE_TIME = "Time for a target SNR"
+
+# Default SNR goal of the time mode.
 DEFAULT_TARGET_SNR = 100.0
+
+
+def _copy_state(source, target):
+    st.session_state[target] = st.session_state[source]
+
+
+def _sticky(name, default):
+    """Session-state keys ``(widget_key, store_key)`` of an input that keeps its value while hidden.
+
+    Streamlit drops a widget's state in a run where the widget is not drawn (or
+    is drawn with a different label). The value is therefore kept under a
+    separate store key: an on_change callback copies the widget into the store,
+    and the store is copied back into the widget before it is drawn.
+    """
+    widget_key, store_key = f"{name}_input", f"{name}_value"
+    if store_key not in st.session_state:
+        st.session_state[store_key] = default
+    st.session_state[widget_key] = st.session_state[store_key]
+    return widget_key, store_key
+
+
+def _sticky_number_input(box, label, name, default, **kwargs):
+    """A number input whose value survives the mode switch (see :func:`_sticky`)."""
+    widget_key, store_key = _sticky(name, default)
+    return box.number_input(label, key=widget_key, on_change=_copy_state, args=(widget_key, store_key), **kwargs)
 
 
 @dataclass(frozen=True)
 class EtcExpanders:
     """The ETC panel's expanders, created by the page layout."""
 
-    magnitude: DeltaGenerator  # "Magnitude range"
+    magnitude: DeltaGenerator  # "Magnitude"
     telescope: DeltaGenerator  # "Telescope & detector"
     exposure: DeltaGenerator  # "Exposure"
     wavelength_grid: DeltaGenerator  # "Wavelength grid"
@@ -47,7 +76,9 @@ class EtcPanel:
     config: EtcConfig
     mag_skip: int  # display-only down-sampling of the plotted magnitudes
     slit_info: dict | None
-    target_snr: float  # SNR goal for the summary's required-time estimate (not an ETC input)
+    # Time mode ("Time for a target SNR"): (target SNR, band where it must be reached).
+    # None in the SNR mode, where config.total_time_s is the user's total time.
+    time_goal: tuple[float, str] | None
 
     @property
     def bands_info(self) -> dict:
@@ -58,14 +89,20 @@ class EtcPanel:
 def render_etc_panel(
     etc_header: DeltaGenerator,
     reference_band_box: DeltaGenerator,
-    target_snr_box: DeltaGenerator,
+    observation_box: DeltaGenerator,
     expanders: EtcExpanders,
 ) -> EtcPanel:
     """Render the ETC panel into its containers.
 
     Instrument and bands go in ``etc_header``, the reference band in
-    ``reference_band_box``, the target SNR in ``target_snr_box``, and the rest
-    in the expanders.
+    ``reference_band_box``, the "Calculate" switch (and, in the time mode, the
+    target SNR and its band) in ``observation_box``, and the rest in the
+    expanders.
+
+    The switch picks the calculation direction. In the SNR mode the user sets
+    the total time and a magnitude range. In the time mode the user sets a
+    target SNR, the band where it must be reached and a single magnitude; the
+    total time is solved by the caller (see ``EtcPanel.time_goal``).
 
     Stops the script run (after an error message) if the instrument
     configuration cannot be loaded.
@@ -110,19 +147,10 @@ def render_etc_panel(
         ),
     )
 
-    mag_min, mag_max, mag_step, mag_skip = _render_magnitude_range(expanders.magnitude, defaults, anchor_band)
+    solve_for_time, time_goal = _render_calculation_mode(observation_box, bands, anchor_band)
+    mag_min, mag_max, mag_step, mag_skip = _render_magnitude(expanders.magnitude, defaults, anchor_band, solve_for_time)
     telescope = _render_telescope(expanders.telescope, defaults)
-    exposure_time, total_time, band_exposures = _render_exposure(expanders.exposure, defaults, bands)
-    target_snr = target_snr_box.number_input(
-        "Target SNR",
-        value=DEFAULT_TARGET_SNR,
-        min_value=1.0,
-        step=10.0,
-        help=(
-            "The summary cards show how long each band needs to reach this SNR, keeping the "
-            "current exposure time. It does not change the ETC calculation."
-        ),
-    )
+    exposure_time, total_time, band_exposures = _render_exposure(expanders.exposure, defaults, bands, solve_for_time)
     n_wl_points = expanders.wavelength_grid.number_input(
         "Wavelength grid points", value=defaults.n_wl_points, min_value=500, max_value=40000, step=500
     )
@@ -151,18 +179,72 @@ def render_etc_panel(
         config=config,
         mag_skip=int(mag_skip),
         slit_info=slit_info,
-        target_snr=float(target_snr),
+        time_goal=time_goal,
     )
 
 
-def _render_magnitude_range(box, defaults, anchor_band):
-    """Magnitude sweep of the anchor band and the plot down-sampling."""
-    mag_min = box.number_input(f"Min {anchor_band}-band magnitude", value=defaults.mag_min, step=0.25)
-    mag_max = box.number_input(f"Max {anchor_band}-band magnitude", value=defaults.mag_max, step=0.25)
-    mag_step = box.number_input("Magnitude step", value=defaults.mag_step, min_value=0.1, step=0.1)
-    mag_skip = box.number_input(
+def _render_calculation_mode(box, bands, anchor_band):
+    """The "Calculate" switch, plus the target SNR and its band in the time mode.
+
+    Returns ``(solve_for_time, time_goal)`` with ``time_goal = (target_snr, band)``
+    in the time mode and None in the SNR mode.
+    """
+    mode = box.radio(
+        "Calculate",
+        options=[MODE_SNR, MODE_TIME],
+        key="calc_mode",
+        help=("SNR for a given time: set the total time and get the SNR. Time for a target SNR: set the SNR you need and get the total time."),
+    )
+    if mode != MODE_TIME:
+        return False, None
+
+    target_snr = _sticky_number_input(
+        box,
+        "Target SNR",
+        "target_snr",
+        DEFAULT_TARGET_SNR,
+        min_value=1.0,
+        step=10.0,
+        help="Median SNR per resolution element to reach in the band below.",
+    )
+    if not bands:
+        return True, (float(target_snr), anchor_band)
+    default_band = anchor_band if anchor_band in bands else bands[0]
+    widget_key, store_key = _sticky("target_band", default_band)
+    if st.session_state[store_key] not in bands:
+        st.session_state[store_key] = st.session_state[widget_key] = default_band
+    target_band = box.selectbox(
+        "Reach it in band",
+        options=bands,
+        key=widget_key,
+        on_change=_copy_state,
+        args=(widget_key, store_key),
+        help="All bands are observed for the solved time; this band sets how long that is.",
+    )
+    return True, (float(target_snr), target_band)
+
+
+def _render_magnitude(box, defaults, anchor_band, solve_for_time):
+    """The anchor-band magnitude: a sweep (SNR mode) or a single value (time mode).
+
+    Returns ``(mag_min, mag_max, mag_step, mag_skip)``. The values survive
+    switching modes; the time mode's magnitude is the sweep's minimum.
+    """
+    if solve_for_time:
+        magnitude = _sticky_number_input(box, f"{anchor_band}-band magnitude", "mag_min", defaults.mag_min, step=0.25)
+        # Keep the hidden sweep valid for when the user switches back.
+        _widget_key, max_store = _sticky("mag_max", defaults.mag_max)
+        st.session_state[max_store] = max(st.session_state[max_store], magnitude)
+        return magnitude, magnitude, defaults.mag_step, 1
+
+    mag_min = _sticky_number_input(box, f"Min {anchor_band}-band magnitude", "mag_min", defaults.mag_min, step=0.25)
+    mag_max = _sticky_number_input(box, f"Max {anchor_band}-band magnitude", "mag_max", defaults.mag_max, step=0.25)
+    mag_step = _sticky_number_input(box, "Magnitude step", "mag_step", defaults.mag_step, min_value=0.1, step=0.1)
+    mag_skip = _sticky_number_input(
+        box,
         "Plot every Nth magnitude",
-        value=1,
+        "mag_skip",
+        1,
         min_value=1,
         step=1,
         help="Down-sample the magnitude array when drawing curves (matches the notebook's SKIP_NUM).",
@@ -202,12 +284,14 @@ def _render_telescope(box, defaults):
     )
 
 
-def _render_exposure(box, defaults, bands):
+def _render_exposure(box, defaults, bands, solve_for_time):
     """Global exposure settings, plus optional per-band overrides.
 
     Returns ``(exposure_time, total_time, band_exposures)``; ``band_exposures``
     maps each selected band to ``(exposure_time_s, num_exposures)`` when "Set
-    exposure per band" is checked, else it is None.
+    exposure per band" is checked, else it is None. In the time mode the total
+    time and the per-band overrides are disabled (the total time is solved), and
+    ``band_exposures`` is None.
     """
     exposure_time = box.number_input("Exposure time (s)", value=defaults.exposure_time_s, min_value=1.0, step=10.0)
     total_time = box.number_input(
@@ -215,18 +299,25 @@ def _render_exposure(box, defaults, bands):
         value=defaults.total_time_s,
         min_value=1.0,
         step=60.0,
-        help="Total on-sky time; the number of exposures is total / exposure time.",
+        disabled=solve_for_time,
+        help=(
+            "Solved from the target SNR in the time mode."
+            if solve_for_time
+            else "Total on-sky time; the number of exposures is total / exposure time."
+        ),
     )
     per_band_exposure = box.checkbox(
         "Set exposure per band",
         value=False,
+        disabled=solve_for_time,
         help=(
             "Override the exposure time and number of exposures independently "
             "for each spectral band/channel. When unchecked the global values "
-            "above apply to every band."
+            "above apply to every band. Not used in the time mode, where one "
+            "solved time applies to every band."
         ),
     )
-    if not per_band_exposure:
+    if solve_for_time or not per_band_exposure:
         return exposure_time, total_time, None
 
     band_exposures = {}

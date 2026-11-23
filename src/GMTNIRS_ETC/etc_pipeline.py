@@ -12,6 +12,13 @@ scripts and tests as well as from the dashboard. A typical use is::
     result = run_etc(config, spectrum)
     result.snr  # (n_mags, n_wl) array
 
+To solve for the time needed to reach a target SNR instead, run the
+single-exposure reference config and scale from it::
+
+    reference = run_etc(reference_config_for_time_solve(config), spectrum)
+    solved = solve_total_time(reference, config, target_snr=100, band="K")
+    solved.total_time_s  # whole exposures of config.exposure_time_s
+
 The spectra passed to :func:`run_etc` must already be post-processed
 (rotational broadening, RV shift) and should cover
 :attr:`EtcConfig.wavelength_span_um`.
@@ -19,6 +26,7 @@ The spectra passed to :func:`run_etc` must already be post-processed
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
@@ -566,3 +574,60 @@ def run_etc(
         telluric_trans=telluric_trans,
         slit_result=slit_result,
     )
+
+
+# ---------------------------------------------------------------------------
+# Solving for the time needed to reach a target SNR
+# ---------------------------------------------------------------------------
+def required_exposures(result: EtcResult, config: EtcConfig, target_snr: float, mag_index: int = 0) -> dict[str, tuple[int, float] | None]:
+    """Whole exposures needed in each band to reach ``target_snr``, as ``(n_exposures, exposure_time_s)``.
+
+    ``result`` must come from ``run_etc(config, ...)``. At a fixed exposure
+    (frame) time every noise variance grows linearly with the total time: shot,
+    background and dark current with the integration time, read noise with the
+    number of exposures. The per-band median SNR therefore scales as
+    sqrt(total time), so the required time is ``T * (target / SNR)**2``, rounded
+    up to whole exposures. Each band uses its own exposure time and total when
+    per-band exposures are set. A band whose SNR at
+    ``result.magnitude_array[mag_index]`` is not a positive number maps to None.
+    """
+    required = {}
+    for bnd, values in result.snr_per_band.items():
+        snr = float(values[mag_index])
+        if not (np.isfinite(snr) and snr > 0):
+            required[bnd] = None
+            continue
+        info = result.band_info_dict[bnd]
+        exposure_time = float(info.get("exposure_time_s", config.exposure_time_s))
+        total_time = float(info.get("integration_time_s", config.total_time_s))
+        n_exposures = total_time / exposure_time * (target_snr / snr) ** 2
+        # Round before ceil so floating-point noise (e.g. 48.000000001) does not add an exposure.
+        required[bnd] = (max(1, math.ceil(round(n_exposures, 9))), exposure_time)
+    return required
+
+
+def reference_config_for_time_solve(config: EtcConfig) -> EtcConfig:
+    """The single-exposure run whose SNR :func:`solve_total_time` scales from.
+
+    Per-band exposures are dropped: one total time applies to every band, since
+    the bands are observed simultaneously.
+    """
+    return replace(config, total_time_s=config.exposure_time_s, band_exposures=None)
+
+
+def solve_total_time(reference: EtcResult, config: EtcConfig, target_snr: float, band: str, mag_index: int = 0) -> EtcConfig:
+    """``config`` with the total time set to the whole exposures needed to reach ``target_snr`` in ``band``.
+
+    ``reference`` is the result of ``run_etc(reference_config_for_time_solve(config), ...)``.
+    Running the returned config gives a median SNR of at least ``target_snr`` in
+    ``band``; the other bands get whatever SNR that time gives them. Raises
+    ValueError when ``band`` was not computed or its SNR is not a positive number.
+    """
+    reference_config = reference_config_for_time_solve(config)
+    if band not in reference.snr_per_band:
+        raise ValueError(f"Cannot solve for time: band {band} is not selected.")
+    required = required_exposures(reference, reference_config, target_snr, mag_index)[band]
+    if required is None:
+        raise ValueError(f"Cannot solve for time: the SNR in band {band} is not a positive number.")
+    n_exposures, exposure_time = required
+    return replace(reference_config, total_time_s=n_exposures * exposure_time)
