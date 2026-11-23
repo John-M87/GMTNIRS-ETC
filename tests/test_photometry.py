@@ -4,9 +4,12 @@ import astropy.units as u
 import numpy as np
 import pytest
 
+from conftest import make_flat_spectrum
 from GMTNIRS_ETC.photometry_utils import (
     build_composite_spectrum,
     calculate_flux_for_magnitudes_array,
+    filter_support_um,
+    scale_spectrum_to_magnitude,
 )
 
 K_BAND = {"K": {"wl_center_angstroms": 22000 * u.angstrom, "wl_center_um": 2.2, "wl_range_um": (1.93, 2.48)}}
@@ -39,3 +42,29 @@ def test_composite_of_identical_spectra(flat_spectrum, contrast, factor):
     np.testing.assert_allclose(pair.flux.value, factor * single.flux.value, rtol=1e-6)
     # Anchoring to K = 0 sets f_lambda to the 2MASS Ks zero point (erg/s/cm^2/um).
     assert np.nanmedian(single.flux.value) == pytest.approx(4.283e-7, rel=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# Filter coverage
+# ---------------------------------------------------------------------------
+def test_filter_support_um():
+    assert filter_support_um("K") == pytest.approx((1.900, 2.432), abs=1e-3)
+    assert filter_support_um("K") == filter_support_um("Ks")
+    with pytest.raises(ValueError, match="Band 'L1' not recognized"):
+        filter_support_um("L1")
+
+
+@pytest.mark.parametrize(
+    ("lo_um", "hi_um", "coverage"),
+    [(1.0, 1.8, "0%"), (1.0, 2.15, "")],  # no overlap with Ks at all; about half of the filter
+)
+def test_scaling_requires_the_filter_to_be_covered(lo_um, hi_um, coverage):
+    with pytest.raises(ValueError, match=f"covers {coverage}.*of the Ks filter"):
+        scale_spectrum_to_magnitude(make_flat_spectrum(lo_um=lo_um, hi_um=hi_um), band="K", mag=0.0)
+
+
+def test_scaling_tolerates_missing_filter_edge_tails(flat_spectrum):
+    """The instrument K band starts at 1.93 um, inside the filter's faint blue tail; the scaling is unchanged."""
+    full = scale_spectrum_to_magnitude(flat_spectrum, band="K", mag=0.0)
+    trimmed = scale_spectrum_to_magnitude(make_flat_spectrum(lo_um=1.93, hi_um=6.0), band="K", mag=0.0)
+    assert np.nanmedian(trimmed.flux.value) == pytest.approx(np.nanmedian(full.flux.value), rel=1e-3)

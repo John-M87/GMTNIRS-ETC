@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from conftest import INSTRUMENTS
+from conftest import INSTRUMENTS, make_flat_spectrum
 from GMTNIRS_ETC.etc_pipeline import (
     EtcConfig,
     SlitConfig,
@@ -155,3 +155,32 @@ def test_time_solve_rejects_unselected_band_and_invalid_snr(flat_spectrum):
     broken = replace(reference, snr_per_band={**reference.snr_per_band, "H": np.array([np.nan])})
     with pytest.raises(ValueError, match="SNR in band H is not a positive number"):
         solve_total_time(broken, config, 100.0, "H")
+
+
+# ---------------------------------------------------------------------------
+# Reference band outside the selected bands
+# ---------------------------------------------------------------------------
+def test_spectrum_span_covers_bands_and_anchor_filter():
+    config = make_config(bands=("J", "H"), anchor_band="K")
+    bands_lo, bands_hi = config.wavelength_span_um
+    lo, hi = config.spectrum_span_um
+    assert lo < bands_lo and hi > 2.432  # the Ks filter's red edge, beyond the H band
+    assert bands_hi == pytest.approx(1.826)  # the ETC grid itself still covers only J and H
+
+
+def test_anchor_band_need_not_be_selected(flat_spectrum):
+    """J and H alone, scaled to K = 14, match the same bands from a run with every band selected."""
+    all_bands = run_etc(make_config(mag_min=14.0, mag_max=14.0), flat_spectrum)
+    config = make_config(bands=("J", "H"), anchor_band="K", mag_min=14.0, mag_max=14.0)
+    lo, hi = config.spectrum_span_um
+    j_and_h = run_etc(config, make_flat_spectrum(lo_um=lo, hi_um=hi))
+    for bnd in ("J", "H"):
+        assert np.isfinite(j_and_h.snr_per_band[bnd][0])
+        assert j_and_h.snr_per_band[bnd][0] == pytest.approx(all_bands.snr_per_band[bnd][0], rel=1e-3)
+
+
+def test_spectrum_missing_the_anchor_filter_raises(flat_spectrum):
+    config = make_config(bands=("J", "H"), anchor_band="K")
+    lo, hi = config.wavelength_span_um
+    with pytest.raises(ValueError, match="of the Ks filter"):
+        run_etc(config, make_flat_spectrum(lo_um=lo, hi_um=hi))

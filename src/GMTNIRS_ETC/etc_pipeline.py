@@ -6,7 +6,7 @@ scripts and tests as well as from the dashboard. A typical use is::
     from GMTNIRS_ETC.etc_pipeline import EtcConfig, run_etc
 
     config = EtcConfig.for_instrument("GMTNIRS", mag_min=10, mag_max=16)
-    lo_um, hi_um = config.wavelength_span_um
+    lo_um, hi_um = config.spectrum_span_um
     spectrum = PHOENIXSpectrum(teff=3000, logg=5.0, Z=0.0,
                                wl_lo=lo_um * 1e4, wl_hi=hi_um * 1e4, download=True)
     result = run_etc(config, spectrum)
@@ -20,8 +20,9 @@ single-exposure reference config and scale from it::
     solved.total_time_s  # whole exposures of config.exposure_time_s
 
 The spectra passed to :func:`run_etc` must already be post-processed
-(rotational broadening, RV shift) and should cover
-:attr:`EtcConfig.wavelength_span_um`.
+(rotational broadening, RV shift) and must cover
+:attr:`EtcConfig.spectrum_span_um`: the selected bands plus the anchor band's
+photometric filter, which is used to scale them to the requested magnitude.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from GMTNIRS_ETC.file_handling import get_throughput_csv_path, load_instrument_c
 from GMTNIRS_ETC.photometry_utils import (
     build_composite_spectrum,
     calculate_flux_for_magnitudes_array,
+    filter_support_um,
 )
 from GMTNIRS_ETC.psg_interface import query_telluric_model
 from GMTNIRS_ETC.slit_throughput import calculate_slit_throughput
@@ -64,6 +66,10 @@ DEFAULT_ETENDUE_CM2_SR = 4.15e-8
 DEFAULT_SEEING_REF_ARCSEC = 0.7
 DEFAULT_SEEING_REF_WL_UM = 0.5
 DEFAULT_WAVEFRONT_ERROR_NM = 185.0
+
+# Margin (microns) added on each side of EtcConfig.spectrum_span_um, so the loaded
+# spectrum fully covers the edges of the anchor band's filter.
+SPECTRUM_SPAN_MARGIN_UM = 0.01
 
 # Names of the individual noise terms in EtcResult.noise_components.
 NOISE_COMPONENT_NAMES = ("Shot", "Background", "Read", "Dark current")
@@ -217,12 +223,23 @@ class EtcConfig:
 
     @property
     def wavelength_span_um(self) -> tuple[float, float]:
-        """(lo, hi) wavelength span in microns covered by the selected bands.
-
-        The spectra passed to :func:`run_etc` must cover this range.
-        """
+        """(lo, hi) wavelength span in microns covered by the selected bands (the ETC wavelength grid)."""
         self.validate()
         return _wavelength_span_um(build_band_info(self))
+
+    @property
+    def spectrum_span_um(self) -> tuple[float, float]:
+        """(lo, hi) span in microns the spectra passed to :func:`run_etc` must cover.
+
+        It spans the selected bands and the anchor band's photometric filter
+        (with a small margin): the spectrum is scaled to the requested
+        magnitude in that filter, so the filter must be covered even when the
+        anchor band is not one of the selected bands. Raises ValueError for an
+        invalid config or an anchor band without a photometric filter.
+        """
+        bands_lo, bands_hi = self.wavelength_span_um
+        filter_lo, filter_hi = filter_support_um(self.anchor_band)
+        return min(bands_lo, filter_lo) - SPECTRUM_SPAN_MARGIN_UM, max(bands_hi, filter_hi) + SPECTRUM_SPAN_MARGIN_UM
 
     def validate(self) -> None:
         """Raise ValueError if the configuration cannot be run."""
@@ -373,7 +390,7 @@ def run_etc(
     config : EtcConfig
         Instrument, observing and detector settings.
     base_spectrum : Spectrum1D-like
-        Post-processed model spectrum covering ``config.wavelength_span_um``.
+        Post-processed model spectrum covering ``config.spectrum_span_um``.
         The magnitude sweep applies to this spectrum in ``config.anchor_band``.
     components : sequence of (spectrum, contrast), optional
         Additional post-processed spectra combined with the base into a

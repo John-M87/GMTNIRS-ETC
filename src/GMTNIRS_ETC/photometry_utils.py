@@ -1,3 +1,5 @@
+from functools import cache
+
 import astropy.constants as const
 import astropy.units as u
 import numpy as np
@@ -15,6 +17,40 @@ LinInterpResampler = LinearInterpolatedResampler()
 ##############################
 ## Photometry utilities
 ##############################
+TWO_MASS_BANDS = ("J", "H", "Ks")
+JOHNSON_BANDS = ("U", "B", "V", "R", "I")
+
+# Smallest fraction of a filter's (photon-weighted) transmission a spectrum must
+# cover to be scaled to a magnitude in that filter.
+MIN_FILTER_COVERAGE = 0.99
+
+
+def _filter_band_name(band):
+    """Normalise a band name for the filter lookups ("K" means 2MASS Ks)."""
+    band = "Ks" if band == "K" else band
+    if band not in TWO_MASS_BANDS + JOHNSON_BANDS:
+        raise ValueError(f"Band '{band}' not recognized. Must be one of {list(JOHNSON_BANDS + TWO_MASS_BANDS)}.")
+    return band
+
+
+@cache
+def filter_curve(band):
+    """``(wavelength_um, transmittance)`` of the photometric filter for ``band`` (cached; do not modify)."""
+    band = _filter_band_name(band)
+    filt = FilterGenerator().reconstruct(("2MASS/2MASS." if band in TWO_MASS_BANDS else "Generic/Johnson.") + band)
+    return filt.wavelength.to("um").value, np.asarray(filt.transmittance)
+
+
+def filter_support_um(band):
+    """``(lo, hi)`` wavelength range in microns where the ``band`` filter transmits.
+
+    A spectrum must cover this range to be scaled to a magnitude in ``band``.
+    """
+    wav, trans = filter_curve(band)
+    transmitting = wav[trans > 0]
+    return float(transmitting.min()), float(transmitting.max())
+
+
 def scale_spectrum_to_magnitude(synth_spec, band="V", mag=0.0):
     """
     Scale a synthetic spectrum to a given magnitude in a photometric band.
@@ -31,11 +67,14 @@ def scale_spectrum_to_magnitude(synth_spec, band="V", mag=0.0):
     Returns
     -------
     Spectrum1D-like of the same class as synth_spec, scaled to the target magnitude.
-    """
-    if band == "K":
-        band = "Ks"
 
-    twoMass_bands = ["J", "H", "Ks"]
+    Raises
+    ------
+    ValueError
+        If ``band`` is not supported, or the spectrum covers less than
+        ``MIN_FILTER_COVERAGE`` of the filter's transmission (see :func:`filter_support_um`).
+    """
+    band = _filter_band_name(band)
 
     f0_lambda_map = {
         "U": 3.96526e-9 * 1e4,
@@ -48,34 +87,31 @@ def scale_spectrum_to_magnitude(synth_spec, band="V", mag=0.0):
         "Ks": 4.283e-14 * 1e7,
     }
 
-    if band not in f0_lambda_map:
-        raise ValueError(f"Band '{band}' not recognized. Must be one of {list(f0_lambda_map.keys())}.")
-
     f0_lambda = f0_lambda_map[band]
 
-    # Build filter transmission curve for just this band
-    f = FilterGenerator()
-    if band in twoMass_bands:
-        filt = f.reconstruct("2MASS/2MASS." + band)
-    else:
-        filt = f.reconstruct("Generic/Johnson." + band)
-
-    filt_wav = filt.wavelength.to("um").value
-    filt_trans = filt.transmittance
-
-    # Restrict wavelength grid to the filter's non-zero support
-    x_min, x_max = filt_wav[filt_trans > 0].min(), filt_wav[filt_trans > 0].max()
+    # Filter transmission curve, restricted to the filter's non-zero support
+    filt_wav, filt_trans = filter_curve(band)
+    x_min, x_max = filter_support_um(band)
     bin = 1e-6
     x = np.arange(x_min, x_max, bin)
     delta_lambda = bin
 
-    # tcurve_interp = interp1d(filt_wav, filt_trans, kind='cubic', fill_value=0.0, bounds_error=False)
-    # tcurve = tcurve_interp(x)
-
     tcurve = interp1d(filt_wav, filt_trans, kind="cubic", fill_value=0.0, bounds_error=False)(x)
 
+    # Photon-weighted mean f_lambda over the filter. Wavelengths the spectrum does
+    # not cover resample to NaN; they are excluded from both sums, and too little
+    # coverage is an error rather than a silently wrong (or NaN) scaling.
     resampled = LinInterpResampler(synth_spec, x * u.um).flux.value
-    f_lambda = np.nansum(resampled * tcurve * x * delta_lambda) / np.nansum(tcurve * x * delta_lambda)
+    weights = tcurve * x * delta_lambda
+    covered = np.isfinite(resampled)
+    coverage = weights[covered].sum() / weights.sum()
+    if coverage < MIN_FILTER_COVERAGE:
+        spec_um = synth_spec.wavelength.to(u.um).value
+        raise ValueError(
+            f"The spectrum ({spec_um.min():.3f} to {spec_um.max():.3f} um) covers {coverage:.0%} of the {band} filter "
+            f"({x_min:.3f} to {x_max:.3f} um); it must span that filter to be scaled to a {band} magnitude."
+        )
+    f_lambda = np.sum(resampled[covered] * weights[covered]) / weights[covered].sum()
 
     magnitude_scale = 10 ** (0.4 * (-mag))
     scaled_synth_spec = synth_spec.__class__(synth_spec * (f0_lambda / f_lambda) * magnitude_scale)

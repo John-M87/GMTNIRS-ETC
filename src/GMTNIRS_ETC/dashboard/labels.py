@@ -41,8 +41,8 @@ MSG_EMPTY_SPECTRUM = (
 )
 MSG_COMPOSITE_FAILED = "Could not build composite spectrum: {exc}. Showing the base model only."
 MSG_ANCHOR_COVERAGE = (
-    "{label} covers {wl_min:.0f}-{wl_max:.0f} \u00c5 but the {anchor_band} magnitude reference band spans "
-    "{band_lo:.0f}-{band_hi:.0f} \u00c5. Magnitude anchoring (composite spectra and the ETC) may fail or give unreliable results."
+    "{label} covers {wl_min:.0f}-{wl_max:.0f} \u00c5 but the {anchor_band} filter used for magnitude scaling spans "
+    "{band_lo:.0f}-{band_hi:.0f} \u00c5. Composite spectra and the ETC need the spectrum to cover that filter."
 )
 
 # ---------------------------------------------------------------------------

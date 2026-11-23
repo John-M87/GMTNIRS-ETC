@@ -26,8 +26,9 @@ NO_BANDS_ERROR = "Could not compute ETC quantities: Select at least one band for
 CUSTOM_BASE_INFO = "Upload a custom model CSV under Target in the sidebar to continue."
 
 
-def _fake_model(*_args, **_kwargs):
-    return make_flat_spectrum(lo_um=0.9, hi_um=6.0)
+def _fake_model(_teff, _logg, _metallicity, wl_lo, wl_hi, _download):
+    """A flat spectrum over the requested range (Angstrom), like the real grid loaders."""
+    return make_flat_spectrum(lo_um=wl_lo / 1e4, hi_um=wl_hi / 1e4)
 
 
 @pytest.fixture(autouse=True)
@@ -198,6 +199,18 @@ def test_no_bands_selected():
     # The Model tab still renders its chart; the failed run shows no summary cards.
     assert len(at.get("plotly_chart")) == 1
     assert not snr_cards(at)
+
+
+def test_reference_band_outside_selected_bands():
+    """Deselecting the reference band (K) still scales the spectrum to the K magnitude."""
+    at = run_app()
+    all_bands = dict(zip([m.label for m in snr_cards(at)], card_values(at), strict=True))
+    bands = next(ms for ms in at.multiselect if ms.label == "Bands")
+    bands.set_value(["J", "H"]).run()
+    assert_no_errors(at)
+    assert [m.label for m in snr_cards(at)] == ["J SNR", "H SNR"]
+    # Same K = 14 normalisation as with every band selected.
+    assert card_values(at) == pytest.approx([all_bands["J SNR"], all_bands["H SNR"]], rel=1e-6)
 
 
 def test_unexpected_etc_error(monkeypatch):

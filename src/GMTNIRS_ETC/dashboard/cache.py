@@ -94,7 +94,8 @@ def compute_etc(config, base_spec, component_specs):
     same post-processing as the Model tab, and the PSG telluric query goes through
     the Streamlit-cached ``query_telluric_curve``.
     """
-    lo_um, hi_um = config.wavelength_span_um  # also validates the config
+    # The selected bands plus the anchor band's filter (also validates the config).
+    lo_um, hi_um = config.spectrum_span_um
     base = load_processed_spectrum(base_spec, lo_um * 1e4, hi_um * 1e4)
     components = [(load_processed_spectrum(spec, lo_um * 1e4, hi_um * 1e4), contrast) for spec, contrast in component_specs]
     telluric_curve = None

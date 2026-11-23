@@ -51,6 +51,7 @@ from GMTNIRS_ETC.dashboard.tabs.model_tab import DisplaySpectrum, render_model_t
 from GMTNIRS_ETC.dashboard.tabs.readme_tab import render_readme_tab
 from GMTNIRS_ETC.etc_pipeline import reference_config_for_time_solve, solve_total_time
 from GMTNIRS_ETC.models import composite_component_labels, prepare_display_spectrum
+from GMTNIRS_ETC.photometry_utils import filter_support_um
 
 logger = logging.getLogger(__name__)
 
@@ -176,22 +177,20 @@ def _component_cache_keys(model: ModelPanel):
     return tuple((comp.spec, comp.contrast) for comp in model.components)
 
 
-def warn_if_missing_anchor_coverage(container, spec, label, band_cfg, anchor_band):
-    """Warn when a custom-CSV model does not cover the magnitude reference band.
+def warn_if_missing_anchor_coverage(container, spec, label, anchor_band):
+    """Warn when a custom-CSV model does not cover the magnitude reference band's filter.
 
     Magnitude anchoring (used by composites and the ETC) integrates the spectrum
-    over the anchor band's filter curve; a spectrum that does not span the band
-    yields NaN or unreliable scaling.
+    over the anchor band's photometric filter, so a spectrum that does not span
+    the filter cannot be scaled to the magnitude.
     """
-    if not band_cfg:
-        return
     try:
+        filter_lo_um, filter_hi_um = filter_support_um(anchor_band)
         full_spec = parse_custom_csv_cached(spec.csv_bytes, spec.csv_wl_unit)
     except ValueError:
-        return  # parse errors are reported at load time
+        return  # an unsupported band or a parse error is reported elsewhere
     wl_values = full_spec.wavelength.to_value(u.angstrom)
-    band_lo = float(band_cfg["wl_range_lo_um"]) * 1e4
-    band_hi = float(band_cfg["wl_range_hi_um"]) * 1e4
+    band_lo, band_hi = filter_lo_um * 1e4, filter_hi_um * 1e4
     if wl_values.min() > band_lo or wl_values.max() < band_hi:
         container.warning(
             MSG_ANCHOR_COVERAGE.format(
@@ -216,12 +215,11 @@ def prepare_model_spectrum(messages: DeltaGenerator, model: ModelPanel, etc: Etc
         st.stop()
 
     # Warn early when a custom model cannot cover the magnitude reference band.
-    anchor_band_cfg = etc.bands_info.get(anchor_band)
     if base.is_custom:
-        warn_if_missing_anchor_coverage(messages, base, "The custom base model", anchor_band_cfg, anchor_band)
+        warn_if_missing_anchor_coverage(messages, base, "The custom base model", anchor_band)
     for comp in model.components:
         if comp.spec.is_custom:
-            warn_if_missing_anchor_coverage(messages, comp.spec, f"Component {comp.id}", anchor_band_cfg, anchor_band)
+            warn_if_missing_anchor_coverage(messages, comp.spec, f"Component {comp.id}", anchor_band)
 
     try:
         raw = load_raw_spectrum(base, model.wl_lo, model.wl_hi)
