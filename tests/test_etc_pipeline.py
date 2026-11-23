@@ -184,3 +184,42 @@ def test_spectrum_missing_the_anchor_filter_raises(flat_spectrum):
     lo, hi = config.wavelength_span_um
     with pytest.raises(ValueError, match="of the Ks filter"):
         run_etc(config, make_flat_spectrum(lo_um=lo, hi_um=hi))
+
+
+# ---------------------------------------------------------------------------
+# Thermal background throughput
+# ---------------------------------------------------------------------------
+def _background_variance(result):
+    return result.noise_components["Background"] ** 2
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+def test_background_ignores_slit_model(flat_spectrum, instrument):
+    """Slit loss and Strehl apply to the point source, not to the background filling the slit."""
+    on = run_etc(make_config(instrument), flat_spectrum)
+    off = run_etc(make_config(instrument, slit=SlitConfig(enabled=False)), flat_spectrum)
+    assert on.slit_result is not None
+    np.testing.assert_allclose(_background_variance(on), _background_variance(off), rtol=1e-12)
+
+
+def test_background_ignores_telluric_transmission(flat_spectrum):
+    """The telescope's thermal emission is produced below the atmosphere."""
+    cfg = make_config(telluric=TelluricConfig(enabled=True))
+    wave = np.linspace(1.0, 5.5, 50)
+    clear = run_etc(cfg, flat_spectrum, telluric_curve=(wave, np.ones_like(wave)))
+    half = run_etc(cfg, flat_spectrum, telluric_curve=(wave, np.full_like(wave, 0.5)))
+    static = run_etc(make_config(), flat_spectrum)
+    np.testing.assert_allclose(_background_variance(half), _background_variance(clear), rtol=1e-12)
+    np.testing.assert_allclose(_background_variance(half), _background_variance(static), rtol=1e-12)
+    np.testing.assert_allclose(in_band_ratio(half.signal, clear.signal), 0.5)
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+def test_background_throughput_excludes_atmosphere_and_slit_rows(flat_spectrum, instrument):
+    """Background throughput = total sheet throughput with the Atmosphere and Slit rows divided out."""
+    cfg = make_config(instrument, slit=SlitConfig(enabled=False))
+    result = run_etc(cfg, flat_spectrum)
+    atm, slit = _row_product(cfg, "Atmosphere"), _row_product(cfg, "Slit")
+    for band, info in result.band_info_dict.items():
+        expected = info["total_band_throughput"] / (atm[band] * slit[band])
+        assert info["background_band_throughput"] == pytest.approx(expected, rel=1e-12), band

@@ -71,6 +71,13 @@ DEFAULT_WAVEFRONT_ERROR_NM = 185.0
 # spectrum fully covers the edges of the anchor band's filter.
 SPECTRUM_SPAN_MARGIN_UM = 0.01
 
+# Throughput-sheet rows (Object column, matched case-insensitively) that only
+# affect light from the target: atmospheric transmission and the point-source
+# slit loss. The thermal background is emitted below the atmosphere and fills
+# the slit uniformly, so these rows are left out of the background throughput.
+ATMOSPHERE_ROW = "atmosphere"
+SLIT_ROW = "slit"
+
 # Names of the individual noise terms in EtcResult.noise_components.
 NOISE_COMPONENT_NAMES = ("Shot", "Background", "Read", "Dark current")
 
@@ -267,7 +274,9 @@ class EtcResult:
     wl_grid_um: np.ndarray
     magnitude_array: np.ndarray
     anchor_band: str
-    # Per-band properties (wavelength range, color, R, emissivity, throughput, exposure).
+    # Per-band properties (wavelength range, color, R, emissivity, exposure, and the static
+    # throughputs: total_band_throughput for the source, background_band_throughput for
+    # the thermal background, which excludes the atmosphere and slit rows).
     band_info_dict: dict
     flux: np.ndarray  # erg/s/cm^2/Hz
     signal: np.ndarray  # e-
@@ -416,6 +425,19 @@ def run_etc(
     # Instrument throughput.
     throughput_df = load_throughput_data(get_throughput_csv_path(config.instrument_config))
     throughput_fmt = format_throughput_data(throughput_df, bands=band_names)
+    row_names = throughput_fmt["Object"].astype(str).str.strip().str.lower()
+    atm_mask = row_names == ATMOSPHERE_ROW
+    slit_mask = row_names == SLIT_ROW
+
+    # Throughput seen by the thermal background (telescope and instrument only):
+    # every row except the atmosphere and the point-source slit loss. Unlike the
+    # source throughput below, it is not multiplied by the telluric transmission
+    # or the slit-loss model either.
+    background_fmt = throughput_fmt.copy()
+    background_fmt.loc[atm_mask | slit_mask, band_names] = 1.0
+    background_throughput = get_throughput_per_band(background_fmt, bands=band_names)
+    for bnd in band_info_dict:
+        band_info_dict[bnd]["background_band_throughput"] = background_throughput.loc["total_band_throughput", bnd]
 
     # Optional telluric transmittance (neutralises the static atmosphere row to
     # avoid double counting).
@@ -425,14 +447,12 @@ def run_etc(
             telluric_curve = query_telluric_curve(telluric_band_specs(config), config.telluric.psg_params())
         telluric_wave_um, telluric_trans = telluric_curve
         if telluric_wave_um is not None:
-            atm_mask = throughput_fmt["Object"] == "Atmosphere"
             throughput_fmt.loc[atm_mask, band_names] = 1.0
 
     # Wavelength-dependent slit throughput: neutralise the static 'Slit' row of
     # the throughput sheet (to avoid double counting); the computed slit-loss
     # curve is applied to the per-wavelength throughput below.
     if config.use_slit_model:
-        slit_mask = throughput_fmt["Object"].str.strip() == "Slit"
         throughput_fmt.loc[slit_mask, band_names] = 1.0
 
     total_throughput = get_throughput_per_band(throughput_fmt, bands=band_names)
@@ -452,6 +472,7 @@ def run_etc(
         return mapped
 
     band_total_wl = map_prop("total_band_throughput")
+    background_total_wl = map_prop("background_band_throughput")
     resolving_power_wl = map_prop("R")
     emissivity_wl = map_prop("emissivity")
 
@@ -538,7 +559,7 @@ def run_etc(
     background_noise_wl = calculate_background_noise(
         wavelength=wl_grid_angstroms,
         telescope_temp=config.telescope_temp_K * u.K,
-        band_total=band_total_wl,
+        band_total=background_total_wl,
         integration_time=integration_time,
         num_pix=config.num_pixels,
         emissivity=emissivity_wl,
