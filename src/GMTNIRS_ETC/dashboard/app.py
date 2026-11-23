@@ -80,6 +80,7 @@ class PageLayout:
     postproc_box: DeltaGenerator  # sidebar "Target": "Post-Processing" expander
     components_box: DeltaGenerator  # sidebar "Target": "Additional model components" expander
     etc_header: DeltaGenerator  # sidebar "Instrument": instrument / bands
+    target_snr: DeltaGenerator  # sidebar "Observation": target SNR, below the Exposure expander
     etc_expanders: EtcExpanders  # magnitude range, exposure, PSG telluric, slit throughput, telescope & detector, wavelength grid
     model_display_box: DeltaGenerator  # sidebar "Advanced": model wavelength range + normalise
     messages: DeltaGenerator  # page-level errors, warnings and infos, above the summary
@@ -116,6 +117,7 @@ def build_page_layout() -> PageLayout:
 
     sidebar.subheader("3. Observation")
     exposure = sidebar.expander("Exposure", expanded=True)
+    target_snr = sidebar.container()
 
     sidebar.subheader("4. Conditions")
     telluric = sidebar.expander("PSG telluric parameters")
@@ -149,6 +151,7 @@ def build_page_layout() -> PageLayout:
         postproc_box=postproc_box,
         components_box=components_box,
         etc_header=etc_header,
+        target_snr=target_snr,
         etc_expanders=EtcExpanders(
             magnitude=magnitude,
             telescope=telescope,
@@ -292,7 +295,7 @@ def main():
 
     # The ETC panel renders first: the model panel's components use its reference band.
     # (Rendering order does not affect placement: the containers already exist.)
-    etc = render_etc_panel(layout.etc_header, layout.reference_band, layout.etc_expanders)
+    etc = render_etc_panel(layout.etc_header, layout.reference_band, layout.target_snr, layout.etc_expanders)
     model = render_model_panel(
         layout.model_header,
         layout.postproc_box,
@@ -315,6 +318,7 @@ def main():
         instrument_name=etc.instrument_name,
         model_label=model.base.label,
         n_components=len(model.components),
+        target_snr=etc.target_snr,
     )
 
     ctx = DashboardContext(

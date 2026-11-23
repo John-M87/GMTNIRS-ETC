@@ -22,6 +22,9 @@ from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig
 # an on_change callback and is re-synced from it before it is drawn.
 TELLURIC_ENABLED_KEY = "telluric_enabled"
 
+# Default SNR goal for the summary's required-time estimate.
+DEFAULT_TARGET_SNR = 100.0
+
 
 @dataclass(frozen=True)
 class EtcExpanders:
@@ -44,6 +47,7 @@ class EtcPanel:
     config: EtcConfig
     mag_skip: int  # display-only down-sampling of the plotted magnitudes
     slit_info: dict | None
+    target_snr: float  # SNR goal for the summary's required-time estimate (not an ETC input)
 
     @property
     def bands_info(self) -> dict:
@@ -51,8 +55,17 @@ class EtcPanel:
         return self.instrument_config.get("bands_info", {})
 
 
-def render_etc_panel(etc_header: DeltaGenerator, reference_band_box: DeltaGenerator, expanders: EtcExpanders) -> EtcPanel:
-    """Render the ETC panel: instrument and bands in ``etc_header``, the reference band in ``reference_band_box``, then the expanders.
+def render_etc_panel(
+    etc_header: DeltaGenerator,
+    reference_band_box: DeltaGenerator,
+    target_snr_box: DeltaGenerator,
+    expanders: EtcExpanders,
+) -> EtcPanel:
+    """Render the ETC panel into its containers.
+
+    Instrument and bands go in ``etc_header``, the reference band in
+    ``reference_band_box``, the target SNR in ``target_snr_box``, and the rest
+    in the expanders.
 
     Stops the script run (after an error message) if the instrument
     configuration cannot be loaded.
@@ -100,6 +113,16 @@ def render_etc_panel(etc_header: DeltaGenerator, reference_band_box: DeltaGenera
     mag_min, mag_max, mag_step, mag_skip = _render_magnitude_range(expanders.magnitude, defaults, anchor_band)
     telescope = _render_telescope(expanders.telescope, defaults)
     exposure_time, total_time, band_exposures = _render_exposure(expanders.exposure, defaults, bands)
+    target_snr = target_snr_box.number_input(
+        "Target SNR",
+        value=DEFAULT_TARGET_SNR,
+        min_value=1.0,
+        step=10.0,
+        help=(
+            "The summary cards show how long each band needs to reach this SNR, keeping the "
+            "current exposure time. It does not change the ETC calculation."
+        ),
+    )
     n_wl_points = expanders.wavelength_grid.number_input(
         "Wavelength grid points", value=defaults.n_wl_points, min_value=500, max_value=40000, step=500
     )
@@ -128,6 +151,7 @@ def render_etc_panel(etc_header: DeltaGenerator, reference_band_box: DeltaGenera
         config=config,
         mag_skip=int(mag_skip),
         slit_info=slit_info,
+        target_snr=float(target_snr),
     )
 
 

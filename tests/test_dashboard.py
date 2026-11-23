@@ -89,6 +89,22 @@ def test_default_render():
     assert not at.select_slider
 
 
+def card_captions(at, prefix):
+    return [c.value for c in at.main.caption if c.value.startswith(prefix)]
+
+
+def test_cards_show_required_time_and_noise_regime():
+    at = run_app()
+    assert len(card_captions(at, "SNR 100 in ")) == 6
+    assert len([c for c in at.main.caption if c.value.endswith("% of variance)")]) == 6
+
+    target = next(ni for ni in at.sidebar.number_input if ni.label == "Target SNR")
+    target.set_value(400.0).run()
+    assert_no_errors(at)
+    assert len(card_captions(at, "SNR 400 in ")) == 6
+    assert not card_captions(at, "SNR 100 in ")
+
+
 def test_summary_slider_picks_magnitude_for_cards():
     at = run_app()
     max_mag = next(ni for ni in at.sidebar.number_input if ni.label == "Max K-band magnitude")

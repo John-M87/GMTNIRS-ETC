@@ -9,8 +9,13 @@ from GMTNIRS_ETC.dashboard.summary import (
     band_snr_at,
     conditions_text,
     exposure_text,
+    format_duration,
     format_snr,
+    noise_regime_text,
+    noise_regimes,
     observation_text,
+    required_exposures,
+    required_time_text,
 )
 from GMTNIRS_ETC.etc_pipeline import EtcConfig, SlitConfig, TelluricConfig, run_etc
 
@@ -74,3 +79,77 @@ def test_band_snr_at_matches_result(result):
 def test_format_snr():
     assert format_snr(1234.4) == "1,234"
     assert format_snr(float("nan")) == "n/a"
+
+
+# ---------------------------------------------------------------------------
+# Time to reach a target SNR
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("target_snr", [50.0, 500.0])
+def test_required_exposures_reach_the_target_and_no_fewer_would(config, result, flat_spectrum, target_snr):
+    """Re-running the ETC with the required number of exposures reaches the target; one fewer does not."""
+    required = required_exposures(result, config, target_snr, mag_index=0)
+    for bnd, (n_exposures, exposure_time) in required.items():
+        assert exposure_time == config.exposure_time_s
+        enough = run_etc(replace(config, total_time_s=n_exposures * exposure_time), flat_spectrum)
+        assert enough.snr_per_band[bnd][0] >= target_snr * (1 - 1e-9), bnd
+        if n_exposures > 1:
+            fewer = run_etc(replace(config, total_time_s=(n_exposures - 1) * exposure_time), flat_spectrum)
+            assert fewer.snr_per_band[bnd][0] < target_snr, bnd
+
+
+def test_required_exposures_use_per_band_exposure_time(config, flat_spectrum):
+    per_band = replace(config, band_exposures={"K": (100.0, 5)})
+    required = required_exposures(run_etc(per_band, flat_spectrum), per_band, 100.0, mag_index=0)
+    assert required["K"][1] == 100.0
+    # Bands missing from band_exposures fall back to the global exposure time.
+    assert required["J"][1] == config.exposure_time_s
+
+
+def test_required_exposures_at_least_one_and_none_without_snr(config, result):
+    assert all(n == 1 for n, _t in required_exposures(result, config, 1.0, mag_index=0).values())
+    broken = replace(result, snr_per_band={**result.snr_per_band, "K": np.full(3, np.nan), "H": np.zeros(3)})
+    required = required_exposures(broken, config, 100.0, mag_index=0)
+    assert required["K"] is None
+    assert required["H"] is None
+    assert required["J"] is not None
+
+
+def test_required_time_text_and_durations():
+    assert required_time_text((12, 300.0)) == f"12 {TIMES} 300 s (1.0 h)"
+    assert required_time_text((2_000, 300.0)) == f"2,000 {TIMES} 300 s (166.7 h)"
+    assert required_time_text(None) == "n/a"
+    assert format_duration(90) == "90 s"
+    assert format_duration(600) == "10.0 min"
+    assert format_duration(5400) == "1.5 h"
+
+
+# ---------------------------------------------------------------------------
+# Dominant noise term
+# ---------------------------------------------------------------------------
+def test_noise_regimes_bright_target(result):
+    """At K = 14 the near-IR bands are source-limited and the thermal M band is background-limited."""
+    regimes = noise_regimes(result, mag_index=0)
+    assert list(regimes) == list(result.band_info_dict)
+    assert {regimes[b][0] for b in ("J", "H", "K")} == {"Shot"}
+    assert regimes["M"][0] == "Background"
+    assert all(0.25 <= share <= 1.0 for _name, share in regimes.values())
+
+
+def test_noise_regimes_faint_target_is_read_noise_limited(flat_spectrum):
+    faint = EtcConfig.for_instrument("GMTNIRS", mag_min=22.0, mag_max=22.0)
+    regimes = noise_regimes(run_etc(faint, flat_spectrum), mag_index=0)
+    assert {regimes[b][0] for b in ("J", "H", "K")} == {"Read"}
+
+
+def test_noise_regimes_do_not_depend_on_total_time(config, result, flat_spectrum):
+    longer = run_etc(replace(config, total_time_s=10 * config.total_time_s), flat_spectrum)
+    for bnd, (name, share) in noise_regimes(result, mag_index=1).items():
+        longer_name, longer_share = noise_regimes(longer, mag_index=1)[bnd]
+        assert longer_name == name
+        assert longer_share == pytest.approx(share)
+
+
+def test_noise_regime_text():
+    assert noise_regime_text(("Background", 0.784)) == "Background-limited (78% of variance)"
+    assert noise_regime_text(("Read", 0.5)) == "Read-noise-limited (50% of variance)"
+    assert noise_regime_text(None) == "n/a"
