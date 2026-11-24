@@ -5,7 +5,7 @@ The page has two columns. Every input that changes the calculation is in the inp
 
 The **Calculate** switch in the Observation tab picks the direction of the calculation:
 - **SNR for a given time:** set the exposure time, the total time and a magnitude range; the ETC gives the SNR.
-- **Time for a target SNR:** set the target SNR, the band where it must be reached, the exposure time and a single magnitude; the ETC solves for the total time (whole exposures, rounded up) and every tab shows the result at that time. The bands are observed simultaneously, so the solved time applies to all of them. At a fixed exposure time every noise term grows linearly with the total time, so the SNR grows as the square root of the total time; this is what makes the solve exact. Per-band exposures are not used in this mode.
+- **Time for a target SNR:** set the target SNR, the band where it must be reached, the exposure time and a single magnitude; the ETC solves for the total time (whole exposures, rounded up) and every tab shows the result at that time. The bands are observed simultaneously, so the solved time applies to all of them. At a fixed exposure time every noise term grows linearly with the total time, so the SNR grows as the square root of the total time. Per-band exposures are not used in this mode.
 
 Inputs hidden by one mode keep their values when you switch back.
 
