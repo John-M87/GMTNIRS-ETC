@@ -32,6 +32,14 @@ configs from the repository's `data/` folder.
 To also install the development tools (pytest and the Ruff linter), use
 `pip install -e ".[dev]"`.
 
+## Running the ETC
+
+From the repository root, with the environment activated, run
+```bash
+streamlit run src/GMTNIRS_ETC/dashboard/app.py
+```
+The dashboard opens in your browser at <http://localhost:8501>.
+
 ## Linting
 
 The repository uses [Ruff](https://docs.astral.sh/ruff/), configured in
