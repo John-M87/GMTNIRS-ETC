@@ -123,7 +123,7 @@ def render_model_selector(container, *, keys, grid_defaults, default_model, comp
     otherwise the given value is used. Returns a :class:`ModelSpec` without
     post-processing (see :func:`render_post_processing`).
     """
-    # Inputs are stacked rather than placed in columns: columns are too narrow in the sidebar.
+    # Inputs are stacked rather than placed in columns: columns are too narrow in the input panel.
     labels = COMPACT_PICKER_LABELS if compact else FULL_PICKER_LABELS
     label, help_ = labels["model"]
     model = container.selectbox(label, options=MODEL_CHOICES, index=MODEL_CHOICES.index(default_model), key=keys("model"), help=help_)
@@ -229,7 +229,7 @@ def _render_components(box, *, anchor_band, download):
             key=f"comp_contrast_{comp_id}",
             help="Magnitude difference relative to the base component in the magnitude reference band; positive = fainter.",
         )
-        # Two rows of two columns (vsini, u1 / u2, RV): four columns are too narrow in the sidebar.
+        # Two rows of two columns (vsini, u1 / u2, RV): four columns are too narrow in the input panel.
         post = render_post_processing([*box.columns(2), *box.columns(2)], keys=comp_keys, compact=True)
         components.append(Component(comp_id, replace(selection, **post), float(contrast)))
 

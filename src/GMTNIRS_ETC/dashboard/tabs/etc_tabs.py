@@ -63,7 +63,7 @@ def _signal_body(result, ctx):
     log_y = log_scale_toggle("signal", "signal")
     show_chart(per_wavelength_figure(result, ctx, result.signal, f"Signal ({_ELECTRONS})", "Signal", log_y), "signal_chart")
     if not result.telluric_applied:
-        st.caption("Telluric model not applied (enable it under Conditions in the sidebar).")
+        st.caption("Telluric model not applied (enable it in the Conditions input tab).")
     csv_download_button(
         lambda: signal_flux_dataframe(result),
         f"{ctx.instrument_name}_signal_flux_vs_wavelength.csv",
@@ -175,14 +175,14 @@ def render_telluric_controls(tab):
 
     It changes the ETC computation, so it is drawn before the ETC runs (the
     tab's chart is drawn afterwards by :func:`render_telluric_tab`). It is
-    synced with the checkbox in the sidebar's PSG expander through session state.
+    synced with the checkbox in the Conditions input tab's PSG expander through session state.
     """
     st.session_state["use_telluric_tab"] = st.session_state[TELLURIC_ENABLED_KEY]
     tab.checkbox(
         "Apply PSG telluric model",
         key="use_telluric_tab",
         on_change=_sync_telluric_from_tab,
-        help=("Enable/disable the PSG telluric model. Synced with the 'Apply PSG telluric model' checkbox in the sidebar."),
+        help=("Enable/disable the PSG telluric model. Synced with the 'Apply PSG telluric model' checkbox in the Conditions input tab."),
     )
 
 
@@ -204,7 +204,7 @@ def _telluric_body(result, ctx):
     )
     st.caption(
         "Total atmospheric transmittance from the Planetary Spectrum Generator. "
-        "Enable 'Show wavelengths between bands' in the sidebar's PSG telluric "
+        "Enable 'Show wavelengths between bands' in the Conditions input tab's PSG telluric "
         "parameters to also query the gaps between bands."
     )
     csv_download_button(

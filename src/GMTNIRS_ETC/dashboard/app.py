@@ -77,19 +77,23 @@ class Tabs:
 class PageLayout:
     """Every page-level container, created by build_page_layout in visual order."""
 
-    model_header: DeltaGenerator  # sidebar "Target": base-model picker
-    reference_band: DeltaGenerator  # sidebar "Target": magnitude reference band
-    postproc_box: DeltaGenerator  # sidebar "Target": "Post-Processing" expander
-    components_box: DeltaGenerator  # sidebar "Target": "Additional model components" expander
-    etc_header: DeltaGenerator  # sidebar "Instrument": instrument / bands
-    observation: DeltaGenerator  # sidebar "Observation": "Calculate" switch (+ target SNR and band), above the Exposure expander
+    model_header: DeltaGenerator  # input tab "Target": base-model picker
+    reference_band: DeltaGenerator  # input tab "Target": magnitude reference band
+    postproc_box: DeltaGenerator  # input tab "Target": "Post-Processing" expander
+    components_box: DeltaGenerator  # input tab "Target": "Additional model components" expander
+    etc_header: DeltaGenerator  # input tab "Instrument": instrument / bands
+    observation: DeltaGenerator  # input tab "Observation": "Calculate" switch (+ target SNR and band), above the Exposure expander
     etc_expanders: EtcExpanders  # magnitude range, exposure, PSG telluric, slit throughput, telescope & detector, wavelength grid
-    model_display_box: DeltaGenerator  # sidebar "Advanced": model wavelength range + normalise
-    messages: DeltaGenerator  # page-level errors, warnings and infos, above the summary
-    summary: DeltaGenerator  # run summary and per-band SNR cards, above the tabs
-    # Creates the tabs in their reserved slot and returns them. Called only once the
+    model_display_box: DeltaGenerator  # input tab "Advanced": model wavelength range + normalise
+    messages: DeltaGenerator  # results column: errors, warnings and infos, above the summary
+    summary: DeltaGenerator  # results column: run summary and per-band SNR cards, above the plot tabs
+    # Creates the plot tabs in their reserved slot and returns them. Called only once the
     # page is known to render (after the early st.stop() checks), so a stopped page shows no empty tabs.
     open_tabs: Callable[[], Tabs]
+
+
+# Relative widths of the input panel (left) and the results column (right).
+INPUT_RESULTS_WIDTHS = (1, 2)
 
 
 def build_page_layout() -> PageLayout:
@@ -100,39 +104,41 @@ def build_page_layout() -> PageLayout:
     panels and tabs fill the containers afterwards. Rearranging the page is an
     edit to this function only.
 
-    Every input that changes the calculation lives in the sidebar, in the order
-    a user answers the questions (target, instrument, observation, conditions,
-    then rarely changed settings); the main area holds the messages, the run
-    summary and the tabs.
+    The page has two columns, like the ESO ETC: every input that changes the
+    calculation lives in the input panel on the left, in tabs ordered as a
+    user answers the questions (target, instrument, observation, conditions,
+    then rarely changed settings); the results column on the right holds the
+    messages, the run summary and the plot tabs.
     """
-    sidebar = st.sidebar
+    inputs_col, results_col = st.columns(INPUT_RESULTS_WIDTHS, gap="medium")
 
-    sidebar.subheader("1. Target")
-    model_header = sidebar.container()
-    reference_band = sidebar.container()
-    magnitude = sidebar.expander("Magnitude", expanded=True)
-    postproc_box = sidebar.expander("Post-Processing")
-    components_box = sidebar.expander("Additional model components")
+    input_panel = inputs_col.container(border=True, key="input_panel")
+    target, instrument, observation_tab, conditions, advanced = input_panel.tabs(
+        ["Target", "Instrument", "Observation", "Conditions", "Advanced"]
+    )
 
-    sidebar.subheader("2. Instrument")
-    etc_header = sidebar.container()
+    model_header = target.container()
+    reference_band = target.container()
+    magnitude = target.expander("Magnitude", expanded=True)
+    postproc_box = target.expander("Post-Processing")
+    components_box = target.expander("Additional model components")
 
-    sidebar.subheader("3. Observation")
-    observation = sidebar.container()
-    exposure = sidebar.expander("Exposure", expanded=True)
+    etc_header = instrument.container()
 
-    sidebar.subheader("4. Conditions")
-    telluric = sidebar.expander("PSG telluric parameters")
-    slit = sidebar.expander("Slit throughput")
+    observation = observation_tab.container()
+    exposure = observation_tab.expander("Exposure", expanded=True)
 
-    sidebar.subheader("5. Advanced")
-    telescope = sidebar.expander("Telescope & detector")
-    wavelength_grid = sidebar.expander("Wavelength grid")
-    model_display_box = sidebar.expander("Model display range")
+    telluric = conditions.expander("PSG telluric parameters", expanded=True)
+    slit = conditions.expander("Slit throughput", expanded=True)
 
-    messages = st.container()
-    summary = st.container()
-    tabs_slot = st.container()
+    telescope = advanced.expander("Telescope & detector", expanded=True)
+    wavelength_grid = advanced.expander("Wavelength grid", expanded=True)
+    model_display_box = advanced.expander("Model display range", expanded=True)
+
+    results = results_col.container(key="results_panel")
+    messages = results.container()
+    summary = results.container()
+    tabs_slot = results.container()
     tab_labels = {
         "snr": "SNR",
         "snr_mag": "SNR vs Mag",
