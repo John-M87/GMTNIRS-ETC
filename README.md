@@ -1,6 +1,9 @@
-# GMTNIRS_ETC
+# GMTNIRS ETC
+Giant Magellan Telescope Near-Infrared Spectrograph Exposure Time Calculator (GMTNIRS ETC)
 
 ## Installation
+
+After cloning the repository, navigate to its root directory to proceed with the installation.
 
 ### Conda (recommended)
 
@@ -39,25 +42,6 @@ From the repository root, with the environment activated, run
 streamlit run src/GMTNIRS_ETC/dashboard/app.py
 ```
 The dashboard opens in your browser at <http://localhost:8501>.
-
-## Linting
-
-The repository uses [Ruff](https://docs.astral.sh/ruff/), configured in
-`pyproject.toml`. From the repository root:
-
-```bash
-ruff check .          # report issues (includes notebooks)
-ruff check . --fix    # apply the safe automatic fixes
-```
-
-## Tests
-
-The calculation tests in `tests/` run offline (no model downloads or PSG
-container). From the repository root:
-
-```bash
-pytest
-```
 
 ## Launching the GUI
 
@@ -139,3 +123,24 @@ send configs to the API outside the ETC, see the
 ### Managing the container
 
 Use `docker stop psg` and `docker start psg` for day-to-day use.
+
+# Developer Information
+
+## Linting
+
+The repository uses [Ruff](https://docs.astral.sh/ruff/), configured in
+`pyproject.toml`. From the repository root:
+
+```bash
+ruff check .          # report issues (includes notebooks)
+ruff check . --fix    # apply the safe automatic fixes
+```
+
+## Tests
+
+The calculation tests in `tests/` run offline (no model downloads or PSG
+container). From the repository root:
+
+```bash
+pytest
+```
