@@ -5,7 +5,9 @@ Giant Magellan Telescope Near-Infrared Spectrograph Exposure Time Calculator (GM
 
 After cloning the repository, navigate to its root directory to proceed with the installation.
 
-### Conda (recommended)
+You can either install this package using Conda (recommended) or pip.
+
+### Install With Conda (recommended)
 
 From the repository root:
 
@@ -21,7 +23,7 @@ To pick up dependency changes after pulling, run:
 conda env update -f environment.yml --prune
 ```
 
-### pip
+### Install With pip
 
 Into an existing Python (>=3.11) environment, from the repository root:
 
@@ -42,11 +44,6 @@ From the repository root, with the environment activated, run
 streamlit run src/GMTNIRS_ETC/dashboard/app.py
 ```
 The dashboard opens in your browser at <http://localhost:8501>.
-
-## Launching the GUI
-
-From the repository root, with the environment activated, run
-`streamlit run src/GMTNIRS_ETC/dashboard/app.py`. The dashboard opens in your browser at <http://localhost:8501>.
 
 ## PSG setup (optional, for telluric models)
 
@@ -122,7 +119,7 @@ send configs to the API outside the ETC, see the
 
 ### Managing the container
 
-Use `docker stop psg` and `docker start psg` for day-to-day use.
+Use `docker stop psg` and `docker start psg` for day-to-day use. 
 
 # Developer Information
 
