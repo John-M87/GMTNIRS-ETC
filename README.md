@@ -60,7 +60,7 @@ Check that guide for the latest details.
 ### 1. Install Docker
 
 Install [Rancher Desktop](https://rancherdesktop.io/), which PSG recommends,
-or Docker Desktop on Windows/macOS. On Linux, install Docker Engine. In
+or [Docker Desktop](https://docs.docker.com/desktop/) on Windows/macOS. On Linux, install Docker Engine. In
 Rancher Desktop, choose the **dockerd (moby)** engine and disable Kubernetes.
 Run `docker info` to confirm Docker is working.
 
@@ -74,11 +74,11 @@ for Apple Silicon.
 ```bash
 docker pull nasapsg/psg-amd        # Apple Silicon: nasapsg/psg
 docker tag nasapsg/psg-amd psg     # Apple Silicon: nasapsg/psg
-docker run -d --name psg --restart always -p 127.0.0.1:3000:80 psg
+docker run -d --name psg -p 127.0.0.1:3000:80 psg
 ```
 
 If the pull fails with an authentication error, run `docker logout` first.
-`--restart always` restarts PSG after a reboot. The port must match the ETC's
+Include `--restart always` in the `docker run` command to have PSG restart after a system reboot. The port must match the ETC's
 URL; to use a different one, pass `psg_url=...` to the PSG functions. Open
 <http://localhost:3000> to confirm PSG is running.
 
@@ -89,6 +89,8 @@ the HITRAN-2020 line-by-line database. The bundled telluric template
 (`data/psg_templates/psg_cfg_earth_tell_generic.txt`) uses HITRAN line-by-line
 opacities and its own layered atmosphere, so it should not need any extra
 packages. Update both before your first run:
+
+For Apple Silicon, replace `programsamd` with `programs` in the first command.
 
 ```bash
 curl "http://localhost:3000/index.php?update=programsamd"   # Apple Silicon: programs
@@ -105,7 +107,8 @@ PSG uses line-by-line and correlated-k opacities and the pre-computed
 
 ### 4. Check that it works
 
-From the activated `gmtnirs-etc` environment:
+
+From the activated `gmtnirs-etc` environment, with python loaded:
 
 ```python
 from GMTNIRS_ETC.psg_interface import query_telluric_model
