@@ -1,6 +1,12 @@
 {
     "name": "MagNIFIES",
     "throughput": "data/throughput_sheets/MagNIFIES/MagNIFIES_Throughput.csv",
+    "observatory_info": {
+        "name": "Magellan Telescopes, Las Campanas Observatory, Chile",
+        "latitude_deg": -29.0142,
+        "longitude_deg": -70.6924,
+        "altitude_m": 2380
+    },
     "telescope_info": {
         "telescope_temp_K": 275,
         "telescope_area_cm2": 332000,

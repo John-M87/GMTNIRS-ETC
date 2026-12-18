@@ -1,6 +1,12 @@
 {
     "name": "IGRINS-GeminiSouth-8.1m",
     "throughput": "data/throughput_sheets/IGRINS/IGRINS_Throughput.csv",
+    "observatory_info": {
+        "name": "Gemini South, Cerro Pachon, Chile",
+        "latitude_deg": -30.2407,
+        "longitude_deg": -70.7367,
+        "altitude_m": 2715
+    },
     "telescope_info": {
         "telescope_temp_K": 275,
         "telescope_area_cm2": 515000,

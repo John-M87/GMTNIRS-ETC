@@ -1,6 +1,12 @@
 {
     "name": "IGRINS-McDonald-2.7m",
     "throughput": "data/throughput_sheets/IGRINS/IGRINS_Throughput.csv",
+    "observatory_info": {
+        "name": "Harlan J. Smith Telescope, McDonald Observatory, Texas",
+        "latitude_deg": 30.6716,
+        "longitude_deg": -104.0216,
+        "altitude_m": 2075
+    },
     "telescope_info": {
         "telescope_temp_K": 275,
         "telescope_area_cm2": 57300,
