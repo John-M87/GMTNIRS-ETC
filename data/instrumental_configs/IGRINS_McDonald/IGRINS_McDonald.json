@@ -1,10 +1,10 @@
 {
-    "name": "IGRINS-2.7m",
+    "name": "IGRINS-McDonald-2.7m",
     "throughput": "data/throughput_sheets/IGRINS/IGRINS_Throughput.csv",
     "telescope_info": {
         "telescope_temp_K": 275,
-        "telescope_area_cm2": 515000,
-        "telescope_etendue_cm2_sr": 1.34E-07
+        "telescope_area_cm2": 57300,
+        "telescope_etendue_cm2_sr": 9.81E-08
     },
     "slit_info": {
         "mode": "seeing",

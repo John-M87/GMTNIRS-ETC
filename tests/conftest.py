@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from gollum.precomputed_spectrum import PrecomputedSpectrum
 
-INSTRUMENTS = ["GMTNIRS", "MagNIFIES", "IGRINS"]
+INSTRUMENTS = ["GMTNIRS", "MagNIFIES", "IGRINS_GeminiSouth", "IGRINS_McDonald"]
 
 
 def make_flat_spectrum(lo_um=0.9, hi_um=6.0, n=20000, level=1.0):

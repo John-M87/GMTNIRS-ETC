@@ -1,0 +1,36 @@
+{
+    "name": "IGRINS-GeminiSouth-8.1m",
+    "throughput": "data/throughput_sheets/IGRINS/IGRINS_Throughput.csv",
+    "telescope_info": {
+        "telescope_temp_K": 275,
+        "telescope_area_cm2": 515000,
+        "telescope_etendue_cm2_sr": 1.34E-07
+    },
+    "slit_info": {
+        "mode": "seeing",
+        "slit_width_arcsec": 0.34,
+        "telescope_diameter_m": 8.1,
+        "seeing_ref_arcsec": 0.7,
+        "seeing_ref_wl_um": 0.5
+    },
+    "bands_info": {
+        "H": {
+            "wl_center_angstroms": 16300,
+            "color": "blue",
+            "wl_center_um": 1.63,
+            "wl_range_lo_um": 1.450,
+            "wl_range_hi_um": 1.826,
+            "R": 45000,
+            "emissivity": 0.24
+        },
+        "K": {
+            "wl_center_angstroms": 22000,
+            "color": "green",
+            "wl_center_um": 2.20,
+            "wl_range_lo_um": 1.930,
+            "wl_range_hi_um": 2.480,
+            "R": 45000,
+            "emissivity": 0.24
+        }
+    }
+}
