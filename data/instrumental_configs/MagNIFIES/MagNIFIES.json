@@ -5,7 +5,8 @@
         "name": "Magellan Telescopes, Las Campanas Observatory, Chile",
         "latitude_deg": -29.0142,
         "longitude_deg": -70.6924,
-        "altitude_m": 2380
+        "altitude_m": 2380,
+        "psg_template": "data/psg_templates/psg_cfg_earth_tell_magellan.txt"
     },
     "telescope_info": {
         "telescope_temp_K": 275,

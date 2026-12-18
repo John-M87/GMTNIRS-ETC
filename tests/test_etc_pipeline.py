@@ -14,7 +14,8 @@ from GMTNIRS_ETC.etc_pipeline import (
     run_etc,
     solve_total_time,
 )
-from GMTNIRS_ETC.file_handling import get_throughput_csv_path
+from GMTNIRS_ETC.file_handling import get_throughput_csv_path, load_instrument_config
+from GMTNIRS_ETC.psg_interface import load_psg_config
 from GMTNIRS_ETC.throughput import format_throughput_data, load_throughput_data
 
 
@@ -36,6 +37,30 @@ def test_config_defaults_resolve_from_instrument_json():
     assert cfg.telescope_area_cm2 == pytest.approx(3.68e6)
     assert cfg.slit.wavefront_error_nm == pytest.approx(185.0)
     assert cfg.wavelength_span_um == pytest.approx((1.075, 5.4))
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+def test_telluric_template_is_the_instruments_site(instrument):
+    """The instrument's PSG template starts at its observatory's altitude."""
+    cfg = EtcConfig.for_instrument(instrument)
+    site = cfg.instrument_config["observatory_info"]
+    template = load_psg_config(cfg.telluric.template)
+    assert template["ATMOSPHERE-DESCRIPTION"].startswith(f"Earth at {site['altitude_m']:.0f} m")
+    assert template["ATMOSPHERE-PUNIT"] == "bar"
+    assert dict(cfg.telluric.psg_params())["template"] == cfg.telluric.template
+    assert cfg.telluric.observatory_altitude_km == 0.0
+
+
+def test_explicit_telluric_template_is_kept():
+    cfg = EtcConfig.for_instrument("GMTNIRS", telluric=TelluricConfig(template="custom.txt"))
+    assert cfg.telluric.template == "custom.txt"
+
+
+def test_instrument_without_site_uses_default_template():
+    instrument_config = {k: v for k, v in load_instrument_config("GMTNIRS").items() if k != "observatory_info"}
+    cfg = EtcConfig(instrument_config=instrument_config)
+    assert cfg.telluric.template is None
+    assert "template" not in dict(cfg.telluric.psg_params())
 
 
 @pytest.mark.parametrize(

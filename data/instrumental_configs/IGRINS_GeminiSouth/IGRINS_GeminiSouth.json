@@ -5,7 +5,8 @@
         "name": "Gemini South, Cerro Pachon, Chile",
         "latitude_deg": -30.2407,
         "longitude_deg": -70.7367,
-        "altitude_m": 2715
+        "altitude_m": 2715,
+        "psg_template": "data/psg_templates/psg_cfg_earth_tell_gemini_south.txt"
     },
     "telescope_info": {
         "telescope_temp_K": 275,

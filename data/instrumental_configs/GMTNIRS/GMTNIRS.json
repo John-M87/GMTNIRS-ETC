@@ -5,7 +5,8 @@
         "name": "Giant Magellan Telescope, Las Campanas Peak, Chile",
         "latitude_deg": -29.0483,
         "longitude_deg": -70.6836,
-        "altitude_m": 2514
+        "altitude_m": 2514,
+        "psg_template": "data/psg_templates/psg_cfg_earth_tell_gmt.txt"
     },
     "telescope_info": {
         "telescope_temp_K": 275,

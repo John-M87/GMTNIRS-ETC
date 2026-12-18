@@ -5,7 +5,8 @@
         "name": "Harlan J. Smith Telescope, McDonald Observatory, Texas",
         "latitude_deg": 30.6716,
         "longitude_deg": -104.0216,
-        "altitude_m": 2075
+        "altitude_m": 2075,
+        "psg_template": "data/psg_templates/psg_cfg_earth_tell_mcdonald.txt"
     },
     "telescope_info": {
         "telescope_temp_K": 275,

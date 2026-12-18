@@ -370,13 +370,16 @@ def _render_telluric(box, defaults):
     )
     box.caption("Atmospheric model parameters sent to the Planetary Spectrum Generator when 'Apply PSG telluric model' is enabled.")
     observatory_altitude = box.number_input(
-        "Observatory altitude (km)",
+        "Height above observatory (km)",
         value=defaults.telluric.observatory_altitude_km,
         min_value=0.0,
         max_value=10.0,
         step=0.01,
         format="%.2f",
-        help="Altitude of the observatory above sea level (GEOMETRY-OBS-ALTITUDE).",
+        help=(
+            "Height of the telescope above the observatory site (GEOMETRY-OBS-ALTITUDE). Each instrument uses a PSG "
+            "atmosphere that starts at its observatory's altitude above sea level, so 0 places the telescope at the site."
+        ),
     )
     zenith_angle = box.number_input(
         "Zenith angle (deg)",

@@ -110,3 +110,22 @@ def get_throughput_csv_path(instrument_config):
     """
     throughput_field = instrument_config["throughput"]
     return REPO_ROOT / throughput_field
+
+
+def get_psg_template_path(instrument_config):
+    """
+    Return the PSG telluric template for the instrument's observatory.
+
+    Parameters
+    ----------
+    instrument_config : dict
+        Instrument configuration whose ``observatory_info.psg_template`` field,
+        if present, is a path relative to the repository root.
+
+    Returns
+    -------
+    pathlib.Path or None
+        Absolute template path, or None if the instrument defines none.
+    """
+    template_field = (instrument_config.get("observatory_info") or {}).get("psg_template")
+    return REPO_ROOT / template_field if template_field else None

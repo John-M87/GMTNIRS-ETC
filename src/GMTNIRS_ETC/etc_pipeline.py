@@ -35,7 +35,7 @@ from itertools import pairwise
 import astropy.units as u
 import numpy as np
 
-from GMTNIRS_ETC.file_handling import get_throughput_csv_path, load_instrument_config
+from GMTNIRS_ETC.file_handling import get_psg_template_path, get_throughput_csv_path, load_instrument_config
 from GMTNIRS_ETC.photometry_utils import (
     build_composite_spectrum,
     calculate_flux_for_magnitudes_array,
@@ -95,11 +95,17 @@ class TelluricConfig:
     When ``enabled`` the PSG transmittance replaces the static 'Atmosphere' row
     of the throughput sheet. ``surface_pressure_mbar = None`` keeps the PSG
     template's surface pressure.
+
+    ``template`` is the PSG configuration file; if None, :class:`EtcConfig` uses
+    the instrument's site template, else the bundled Maunakea template.
+    ``observatory_altitude_km`` is the height above the template's surface
+    (the site), not above sea level.
     """
 
     enabled: bool = False
     include_between_bands: bool = False
-    observatory_altitude_km: float = 2.514
+    template: str | None = None
+    observatory_altitude_km: float = 0.0
     zenith_angle_deg: float = 35.0
     water_scale: float = 1.0
     surface_temperature_K: float = 275.0
@@ -120,6 +126,8 @@ class TelluricConfig:
         if self.surface_pressure_mbar is not None:
             # The PSG telluric template's ATMOSPHERE-PUNIT is bar.
             params = params + (("surface_pressure", float(self.surface_pressure_mbar) / 1000.0),)
+        if self.template is not None:
+            params = params + (("template", str(self.template)),)
         return params
 
 
@@ -209,6 +217,12 @@ class EtcConfig:
                 value = getattr(self.slit, attr)
                 resolved[attr] = float(slit_info.get(attr, default) if value is None else value)
             object.__setattr__(self, "slit", replace(self.slit, **resolved))
+
+        # Default to the PSG template of the instrument's observatory.
+        if self.telluric.template is None:
+            template = get_psg_template_path(self.instrument_config)
+            if template is not None:
+                object.__setattr__(self, "telluric", replace(self.telluric, template=str(template)))
 
     @classmethod
     def for_instrument(cls, instrument_name: str, **kwargs) -> EtcConfig:
