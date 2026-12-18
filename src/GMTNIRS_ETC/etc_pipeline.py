@@ -118,7 +118,8 @@ class TelluricConfig:
             ("surface_temperature", float(self.surface_temperature_K)),
         )
         if self.surface_pressure_mbar is not None:
-            params = params + (("surface_pressure", float(self.surface_pressure_mbar)),)
+            # The PSG telluric template's ATMOSPHERE-PUNIT is bar.
+            params = params + (("surface_pressure", float(self.surface_pressure_mbar) / 1000.0),)
         return params
 
 
